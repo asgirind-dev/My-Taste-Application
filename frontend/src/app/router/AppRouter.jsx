@@ -2,7 +2,7 @@ import { Routes, Route, Navigate, Outlet } from "react-router-dom";
 import MainLayout from "../../components/layout/MainLayout";
 import { SignIn } from "../../components/layout/SignIn";
 import { useDemo } from "../../contexts/DemoStateContext";
-import { roleRoutes, pathToRoute } from "../../utils";
+import { roleRoutes } from "../../utils";
 
 // administration
 import { AdministrationPage } from "../../features/administration/pages/AdministrationPage";
@@ -48,11 +48,13 @@ function ProtectedRoute({ route }) {
 
 function DashboardRouter() {
   const { role } = useDemo();
-  if (role === "Administrator") return <AdminDashboardPage />;
-  if (role === "Stock Keeper") return <StockDashboardPage />;
-  if (role === "Bakery Supervisor") return <BakeryDashboardPage />;
-  if (role === "Branch Manager") return <BranchDashboardPage />;
-  if (role === "Cashier") return <CashierDashboardPage />;
+  if (role === "Administrator" || role === "SYSTEM_ADMIN") return <AdminDashboardPage />;
+  if (role === "Stock Keeper" || role === "PROCUREMENT_OFFICER") return <StockDashboardPage />;
+  if (role === "Bakery Supervisor" || role === "HEAD_BAKER") return <BakeryDashboardPage />;
+  if (role === "INVENTORY_CONTROLLER") return <StockDashboardPage />;
+  if (role === "Branch Manager" || role === "BRANCH_MANAGER") return <BranchDashboardPage />;
+  if (role === "Cashier" || role === "POS_CASHIER") return <CashierDashboardPage />;
+  if (role === "Canteen Coordinator" || role === "CANTEEN_COORDINATOR") return <EmployeeCreditPage />;
   return <Navigate to="/" replace />;
 }
 
@@ -62,9 +64,19 @@ export default function AppRouter() {
       <Route path="/signin" element={<SignIn />} />
       <Route element={<MainLayout />}>
         <Route path="/" element={<DashboardRouter />} />
-        
+        <Route path="/dashboard" element={<DashboardRouter />} />
+        {/* Role-Specific Direct Dashboard Routes */}
+        <Route path="/dashboard/admin" element={<AdminDashboardPage />} />
+        <Route path="/dashboard/procurement" element={<StockDashboardPage />} />
+        <Route path="/dashboard/bakery" element={<BakeryDashboardPage />} />
+        <Route path="/dashboard/inventory" element={<StockDashboardPage />} />
+        <Route path="/dashboard/branch-manager" element={<BranchDashboardPage />} />
+        <Route path="/dashboard/pos" element={<CashierDashboardPage />} />
+        <Route path="/dashboard/canteen" element={<EmployeeCreditPage />} />
 
-        
+
+
+
         {/* administration */}
         <Route element={<ProtectedRoute route="settings" />}>
           <Route path="/settings" element={<AdministrationPage />} />
@@ -116,7 +128,7 @@ export default function AppRouter() {
           <Route path="/ledger" element={<LedgerPage />} />
         </Route>
       </Route>
-      
+
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

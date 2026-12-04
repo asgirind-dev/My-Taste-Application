@@ -1,26 +1,37 @@
 import { useState } from "react";
 import { useDemo } from "../../contexts/DemoStateContext";
 import { Button, Field, Icon } from "../common";
-import { roleLocation, roles } from "../../utils";
+import { loginUser } from "../../services/api";
 
 export function SignIn() {
-  const { role, setRole, signIn } = useDemo();
+  const { signIn } = useDemo();
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    if (!form.get("email") || !form.get("password")) {
-      setError("Enter your email and password to continue.");
+    const username = form.get("username")?.trim();
+    const password = form.get("password");
+
+    if (!username || !password) {
+      setError("Enter your username and password to continue.");
       return;
     }
+
     setLoading(true);
-    setTimeout(() => {
+    setError("");
+
+    try {
+      const response = await loginUser(username, password);
+      // Automatic Role-Based Login: backend returns token, user, default_dashboard_route, and assignments
+      signIn(response);
+    } catch (err) {
+      setError(err.message || "Invalid credentials or account issue.");
+    } finally {
       setLoading(false);
-      signIn();
-    }, 700);
+    }
   };
 
   return (
@@ -30,25 +41,25 @@ export function SignIn() {
           <span>M</span>
           <div>
             <strong>MY TASTE</strong>
-            <small>Connected food operations</small>
+            <small>Enterprise Resource & Access Management</small>
           </div>
         </div>
         <div className="auth-message">
-          <div className="auth-kicker">ONE TEAM. FIVE LOCATIONS.</div>
+          <div className="auth-kicker">AUTOMATED RBAC LOGIN</div>
           <h1>
             Good food.
             <br />
-            Great teamwork.
+            Secure operations.
           </h1>
           <p>
-            Bring procurement, production, distribution, sales, and employee benefits together in
-            one dependable workspace.
+            Role-Based Access Control and location-level feature flags are automatically
+            resolved from your PostgreSQL workspace account upon login.
           </p>
           <div className="benefits">
             {[
-              ["Connected operations", "One shared view across every location"],
-              ["Traceable workflows", "Every movement and approval recorded"],
-              ["Role-based clarity", "The right tools for every team member"],
+              ["Location-Scoped RBAC", "Access strictly validated at active locations"],
+              ["Feature Flag Enforcement", "Branch modules governed by real-time policy"],
+              ["Automated Login Routing", "Direct navigation to role-specific dashboards"],
             ].map(([t, d]) => (
               <div key={t}>
                 <Icon name="check" />
@@ -61,7 +72,7 @@ export function SignIn() {
           </div>
         </div>
         <div className="auth-footer">
-          MY TASTE • Sri Lanka <span>Enterprise prototype · Demonstration data</span>
+          MY TASTE • Enterprise System <span>Module M04 · Neon PostgreSQL</span>
         </div>
       </section>
       <section className="auth-form-wrap">
@@ -70,12 +81,17 @@ export function SignIn() {
             <span>M</span>
             <strong>MY TASTE</strong>
           </div>
-          <div className="eyebrow">WELCOME BACK</div>
+          <div className="eyebrow">M04 ACCESS CONTROL</div>
           <h2>Sign in to your workspace</h2>
-          <p>Enter your account details or choose a demo role below.</p>
+          <p>Enter your username and password. Your role and permissions are resolved automatically.</p>
           <form onSubmit={submit}>
-            <Field label="Email or username" required>
-              <input name="email" defaultValue="demo@mytaste.lk" placeholder="you@mytaste.lk" />
+            <Field label="Username" required>
+              <input
+                name="username"
+                defaultValue="admin"
+                placeholder="Enter your username (e.g. admin, himashi.pos)"
+                autoComplete="username"
+              />
             </Field>
             <Field label="Password" required>
               <div className="password">
@@ -83,6 +99,8 @@ export function SignIn() {
                   name="password"
                   defaultValue="mytaste2026"
                   type={show ? "text" : "password"}
+                  placeholder="Enter your password"
+                  autoComplete="current-password"
                 />
                 <button type="button" onClick={() => setShow(!show)}>
                   {show ? "Hide" : "Show"}
@@ -96,7 +114,7 @@ export function SignIn() {
               <button
                 type="button"
                 className="link"
-                onClick={() => setError("Password reset is simulated in this prototype.")}
+                onClick={() => setError("Contact your System Administrator to reset access credentials.")}
               >
                 Forgot password?
               </button>
@@ -105,7 +123,7 @@ export function SignIn() {
             <Button className="sign-in" disabled={loading}>
               {loading ? (
                 <>
-                  <span className="spinner" /> Signing in…
+                  <span className="spinner" /> Authenticating…
                 </>
               ) : (
                 <>
@@ -114,38 +132,8 @@ export function SignIn() {
               )}
             </Button>
           </form>
-          <div className="divider">
-            <span>DEMO ACCESS</span>
-          </div>
-          <p className="demo-help">Explore a complete workflow from any internal role.</p>
-          <div className="demo-roles">
-            {roles.map((r) => (
-              <button
-                key={r}
-                className={r === role ? "selected" : ""}
-                onClick={() => setRole(r)}
-                type="button"
-              >
-                <span className="role-dot">
-                  {r
-                    .split(" ")
-                    .map((w) => w[0])
-                    .join("")
-                    .slice(0, 2)}
-                </span>
-                <span>
-                  <b>{r}</b>
-                  <small>{roleLocation[r]}</small>
-                </span>
-                {r === role && <Icon name="check" size={15} />}
-              </button>
-            ))}
-          </div>
-          <Button variant="secondary" className="demo-enter" onClick={signIn}>
-            Enter as {role}
-          </Button>
           <small className="security-note">
-            Demo access does not connect to live authentication or business services.
+            Authentication is secured by bcrypt hash verification and signed JSON Web Tokens (JWT).
           </small>
         </div>
       </section>
