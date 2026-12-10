@@ -1,9 +1,7 @@
 import {
-  Button,
   Card,
   DashboardIntro,
   Empty,
-  Icon,
   StatCard,
 } from "../../../components/common";
 import { InventoryTable, RequestList } from "../../../components/tables";
@@ -11,7 +9,7 @@ import { useDemo } from "../../../contexts/DemoStateContext";
 import { money } from "../../../utils";
 
 export function BranchDashboardPage() {
-  const { state, location, navigate } = useDemo();
+  const { state, location } = useDemo();
   const sales = state.sales.filter((s) => s.location === location && s.status === "Completed");
 
   return (
