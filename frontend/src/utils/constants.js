@@ -18,8 +18,8 @@ export const roleRoutes = {
   Administrator: ["dashboard", "settings", "credit", "reports", "notifications", "ledger", "audit"],
   "Stock Keeper": ["dashboard", "suppliers", "purchases", "invoices", "distribution", "reports", "notifications"],
   "Bakery Supervisor": ["dashboard", "production", "distribution", "reports", "notifications"],
-  "Branch Manager": ["dashboard", "distribution", "voids", "reports", "notifications"],
-  Cashier: ["dashboard", "pos", "voids", "notifications"],
+  "Branch Manager": ["dashboard", "distribution", "voids", "shifts", "reports", "notifications"],
+  Cashier: ["dashboard", "pos", "voids", "shifts", "notifications"],
 };
 
 export const roleLocation = {
@@ -39,6 +39,7 @@ export const navMeta = {
   distribution: { label: "Stock Distribution", icon: "truck" },
   pos: { label: "Point of Sale", icon: "cart" },
   voids: { label: "Void Requests", icon: "file" },
+  shifts: { label: "Shifts", icon: "credit" },
   credit: { label: "Employee Credit", icon: "credit" },
   reports: { label: "Reports & Analytics", icon: "report" },
   notifications: { label: "Notifications", icon: "bell" },
@@ -62,6 +63,7 @@ export const routeToPath = {
   production: "/production",
   pos: "/pos",
   voids: "/voids",
+  shifts: "/shifts",
 };
 
 export const pathToRoute = Object.fromEntries(
