@@ -1,5 +1,5 @@
 import express from "express";
-import { getOverviewData } from "../controllers/overview.controller.js";
+import { getOverviewData } from "../controllers/overviewcontroller.js";
 
 const router = express.Router();
 

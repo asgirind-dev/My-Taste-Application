@@ -1,5 +1,5 @@
 import express from "express";
-import { getDayShiftSummary } from "../controllers/shift.controller.js";
+import { getDayShiftSummary } from "../controllers/shiftcontroller.js";
 
 const router = express.Router();
 

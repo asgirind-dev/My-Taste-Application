@@ -1,4 +1,4 @@
-import { getShiftDaySummary } from "../services/shift.service.js";
+import { getShiftDaySummary } from "../services/shiftservice.js";
 
 export async function getDayShiftSummary(req, res) {
   try {

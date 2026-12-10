@@ -2,7 +2,7 @@ import {
   getVoidRequests,
   requestSaleVoid,
   reviewSaleVoid,
-} from "../services/void.service.js";
+} from "../services/voidservice.js";
 
 export async function listVoids(req, res) {
   try {

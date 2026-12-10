@@ -5,7 +5,7 @@ import {
   insertSaleItem,
   decrementStockBalance,
   insertSalePayment,
-} from "../repositories/pos.repository.js";
+} from "../repositories/posrepository.js";
 
 function normalizePaymentMethod(method) {
   if (method === "External Card" || method === "CARD") return "CARD";

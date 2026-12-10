@@ -1,4 +1,4 @@
-import { findDayPaymentsByLocation } from "../repositories/shift.repository.js";
+import { findDayPaymentsByLocation } from "../repositories/shiftrepository.js";
 
 export async function getShiftDaySummary({ locationId = 1, date = null }) {
   const rows = await findDayPaymentsByLocation({ locationId, date });

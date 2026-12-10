@@ -1,5 +1,5 @@
 import express from "express";
-import { listVoids, createVoid, decideVoid } from "../controllers/void.controller.js";
+import { listVoids, createVoid, decideVoid } from "../controllers/voidcontroller.js";
 
 const router = express.Router();
 

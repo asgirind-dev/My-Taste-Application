@@ -1,5 +1,5 @@
 import express from "express";
-import { listProducts, completeSale } from "../controllers/pos.controller.js";
+import { listProducts, completeSale } from "../controllers/poscontroller.js";
 
 const router = express.Router();
 

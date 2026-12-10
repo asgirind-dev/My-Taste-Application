@@ -1,4 +1,4 @@
-import { getPosProducts, createPosSale } from "../services/pos.service.js";
+import { getPosProducts, createPosSale } from "../services/posservice.js";
 
 export async function listProducts(req, res) {
   try {

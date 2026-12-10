@@ -1,4 +1,4 @@
-import { findOverviewStatsByLocation } from "../repositories/overview.repository.js";
+import { findOverviewStatsByLocation } from "../repositories/overviewrepository.js";
 
 function formatPaymentLabel(rawMethod) {
   const upper = String(rawMethod || "CASH").toUpperCase();

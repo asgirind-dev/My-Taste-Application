@@ -9,7 +9,7 @@ import {
   incrementStockBalance,
   markSaleVoided,
   updateVoidDecision,
-} from "../repositories/void.repository.js";
+} from "../repositories/voidrepository.js";
 
 export async function getVoidRequests(status) {
   return await listVoidRequests(status);
