@@ -521,6 +521,27 @@
   width: 100%;
   overflow-x: auto;
 }
+.threshold-tooltip {
+  width: max-content;
+  max-width: min(16rem, calc(100vw - 2rem));
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: #29292c;
+  color: #fff;
+  font-size: 0.75rem;
+}
+@supports (position-area: bottom) {
+  .threshold-info {
+    anchor-name: var(--threshold-anchor);
+  }
+  .threshold-tooltip {
+    inset: auto;
+    margin: 0;
+    position-anchor: var(--threshold-anchor);
+    position-area: bottom;
+    position-try-fallbacks: flip-block, bottom span-left, bottom span-right, top span-left, top span-right;
+  }
+}
 th {
   height: 37px;
   padding: 0 13px;

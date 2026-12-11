@@ -1,3 +1,4 @@
+
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -59,7 +60,7 @@ app.get("/api/v1/database-health", async (req, res) => {
   }
 });
 
-// Shared Module API Routes - NEW
+// Shared Module API Routes
 app.use("/api/v1", apiRoutes);
 
 // 404 handler
@@ -67,6 +68,20 @@ app.use((req, res) => {
   res.status(404).json({
     success: false,
     message: "API endpoint not found",
+  });
+});
+
+// Global Error Handling Middleware
+app.use((err, req, res, next) => {
+  console.error("API Error:", err);
+
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  return res.status(500).json({
+    success: false,
+    message: "Internal server error.",
   });
 });
 
