@@ -29,6 +29,8 @@ import { ReportsPage } from "../../features/stock-distribution/pages/ReportsPage
 import { PosSalesPage } from "../../features/pos-sales/pages/PosSalesPage";
 import { VoidsPage } from "../../features/pos-sales/pages/VoidsPage";
 import { CashierDashboardPage } from "../../features/pos-sales/pages/DashboardPage";
+import { ShiftsPage } from "../../features/pos-sales/pages/ShiftsPage";
+
 
 // employee-credit
 import { EmployeeCreditPage } from "../../features/employee-credit/pages/EmployeeCreditPage";
@@ -118,6 +120,9 @@ export default function AppRouter() {
         </Route>
         <Route element={<ProtectedRoute route="voids" />}>
           <Route path="/voids" element={<VoidsPage />} />
+        </Route>
+        <Route element={<ProtectedRoute route="shifts" />}>
+        <Route path="/shifts" element={<ShiftsPage />} />
         </Route>
 
         {/* employee-credit */}

@@ -28,6 +28,9 @@ export const roleRoutes = {
   "Stock Keeper": ["dashboard", "suppliers", "purchases", "invoices", "distribution", "reports", "notifications"],
   HEAD_BAKER: ["dashboard", "production", "distribution", "reports", "notifications"],
   "Bakery Supervisor": ["dashboard", "production", "distribution", "reports", "notifications"],
+ 
+  "Branch Manager": ["dashboard", "distribution", "voids", "shifts", "reports", "notifications"],
+  Cashier: ["dashboard", "pos", "voids", "shifts", "notifications"],
   INVENTORY_CONTROLLER: ["dashboard", "distribution", "suppliers", "reports", "notifications"],
   BRANCH_MANAGER: ["dashboard", "distribution", "voids", "reports", "notifications"],
   "Branch Manager": ["dashboard", "distribution", "voids", "reports", "notifications"],
@@ -35,6 +38,7 @@ export const roleRoutes = {
   Cashier: ["dashboard", "pos", "voids", "notifications"],
   CANTEEN_COORDINATOR: ["dashboard", "credit", "ledger", "notifications"],
   "Canteen Coordinator": ["dashboard", "credit", "ledger", "notifications"],
+ 
 };
 
 export const roleLocation = {
@@ -62,6 +66,7 @@ export const navMeta = {
   distribution: { label: "Stock Distribution", icon: "truck" },
   pos: { label: "Point of Sale", icon: "cart" },
   voids: { label: "Void Requests", icon: "file" },
+  shifts: { label: "Shifts", icon: "credit" },
   credit: { label: "Employee Credit", icon: "credit" },
   reports: { label: "Reports & Analytics", icon: "report" },
   notifications: { label: "Notifications", icon: "bell" },
@@ -85,6 +90,7 @@ export const routeToPath = {
   production: "/production",
   pos: "/pos",
   voids: "/voids",
+  shifts: "/shifts",
 };
 
 export const pathToRoute = Object.fromEntries(
