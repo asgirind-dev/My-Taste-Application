@@ -11,6 +11,7 @@ import {
 } from "../../../components/common";
 import { useDemo } from "../../../contexts/DemoStateContext";
 import { money, today } from "../../../utils";
+import { getItemById, getItems } from "../services/itemService.js";
 
 export function PurchasesPage() {
   const { state, setState, notify } = useDemo();
@@ -20,33 +21,78 @@ export function PurchasesPage() {
   );
   const [form, setForm] = useState({
     supplier: state.suppliers[0]?.name || "",
-    item: "Wheat flour",
+    itemId: "",
     qty: "100",
     cost: "210",
   });
 
-  const create = () => {
-    const qty = Number(form.qty);
-    const cost = Number(form.cost);
-    if (qty <= 0 || cost <= 0) return notify("Enter valid quantity and unit cost");
-    setState((s) => ({
-      ...s,
-      purchases: [
-        ...s.purchases,
-        {
-          id: `PO-2026-${String(s.purchases.length + 1).padStart(4, "0")}`,
-          supplier: form.supplier,
-          date: today(),
-          item: form.item,
-          qty,
-          unitCost: cost,
-          status: "Awaiting receipt",
-          received: 0,
-        },
-      ],
-    }));
-    setModal(null);
-    notify("Purchase order created — inventory was not changed");
+  const [purchaseItems, setPurchaseItems] = useState([]);
+  const [loadingItems, setLoadingItems] = useState(false);
+  const [savingPurchase, setSavingPurchase] = useState(false);
+  const [itemError, setItemError] = useState("");
+
+  async function loadPurchaseItems() {
+    setLoadingItems(true);
+    setItemError("");
+    try {
+      const activeItems = (await getItems({ activeOnly: true })).filter((item) => item.item_type === "RAW_MATERIAL");
+      setPurchaseItems(activeItems);
+      setForm((current) => ({
+        ...current,
+        itemId: activeItems.some((item) => String(item.item_id) === current.itemId) ? current.itemId : "",
+      }));
+    } catch (error) {
+      setPurchaseItems([]);
+      setItemError(error.message);
+    } finally {
+      setLoadingItems(false);
+    }
+  }
+
+  function openPurchaseForm() {
+    setModal("create");
+    if (!loadingItems) loadPurchaseItems();
+  }
+
+  const create = async (event) => {
+    event.preventDefault();
+    if (loadingItems || savingPurchase || !form.itemId) return;
+    setSavingPurchase(true);
+    setItemError("");
+    try {
+      const qty = Number(form.qty);
+      const cost = Number(form.cost);
+      if (!Number.isFinite(qty) || !Number.isFinite(cost) || qty <= 0 || cost <= 0) {
+        throw new Error("Enter valid quantity and unit cost");
+      }
+      const item = await getItemById(form.itemId);
+      if (!item.is_active || item.item_type !== "RAW_MATERIAL") {
+        await loadPurchaseItems();
+        throw new Error("This item is unavailable for new purchase orders. Select another raw material.");
+      }
+      setState((s) => ({
+        ...s,
+        purchases: [
+          ...s.purchases,
+          {
+            id: `PO-2026-${String(s.purchases.length + 1).padStart(4, "0")}`,
+            supplier: form.supplier,
+            date: today(),
+            item: item.item_name,
+            qty,
+            unitCost: cost,
+            status: "Awaiting receipt",
+            received: 0,
+          },
+        ],
+      }));
+      setModal(null);
+      notify("Purchase order created — inventory was not changed");
+    } catch (error) {
+      setItemError(error.message);
+    } finally {
+      setSavingPurchase(false);
+    }
   };
 
   const receive = () => {
@@ -95,7 +141,7 @@ export function PurchasesPage() {
             <Button variant="secondary" onClick={() => setModal("receive")}>
               <Icon name="truck" /> Receive goods
             </Button>
-            <Button onClick={() => setModal("create")}>
+            <Button onClick={openPurchaseForm}>
               <Icon name="plus" /> Create purchase order
             </Button>
           </>
@@ -156,57 +202,73 @@ export function PurchasesPage() {
         <Modal
           title="Create purchase order"
           description="Add one line item for this prototype purchase."
-          onClose={() => setModal(null)}
+          onClose={() => { if (!savingPurchase) setModal(null); }}
         >
-          <div className="form-grid">
-            <Field label="Supplier">
-              <select
-                value={form.supplier}
-                onChange={(e) => setForm({ ...form, supplier: e.target.value })}
-              >
-                {state.suppliers
-                  .filter((x) => x.active)
-                  .map((x) => (
-                    <option key={x.name}>{x.name}</option>
+          <form onSubmit={create}>
+            <fieldset className="form-grid" disabled={savingPurchase}>
+              <Field label="Supplier">
+                <select
+                  value={form.supplier}
+                  onChange={(e) => setForm({ ...form, supplier: e.target.value })}
+                >
+                  {state.suppliers
+                    .filter((x) => x.active)
+                    .map((x) => (
+                      <option key={x.name}>{x.name}</option>
+                    ))}
+                </select>
+              </Field>
+              <Field label="Item">
+                <select
+                  value={form.itemId}
+                  onChange={(event) => setForm({ ...form, itemId: event.target.value })}
+                  disabled={loadingItems || !purchaseItems.length}
+                  required
+                >
+                  <option value="">{loadingItems ? "Loading items..." : purchaseItems.length ? "Select an item" : "No active raw materials"}</option>
+                  {purchaseItems.map((item) => (
+                    <option key={item.item_id} value={item.item_id}>{item.item_name} ({item.item_code})</option>
                   ))}
-              </select>
-            </Field>
-            <Field label="Item">
-              <select
-                value={form.item}
-                onChange={(e) => setForm({ ...form, item: e.target.value })}
-              >
-                {state.items
-                  .filter((x) => x.type === "Raw material")
-                  .map((x) => (
-                    <option key={x.name}>{x.name}</option>
-                  ))}
-              </select>
-            </Field>
-            <Field label="Quantity">
-              <input
-                type="number"
-                value={form.qty}
-                onChange={(e) => setForm({ ...form, qty: e.target.value })}
-              />
-            </Field>
-            <Field label="Unit cost (LKR)">
-              <input
-                type="number"
-                value={form.cost}
-                onChange={(e) => setForm({ ...form, cost: e.target.value })}
-              />
-            </Field>
-          </div>
-          <div className="total-bar">
-            <span>Purchase total</span>
-            <b>{money(Number(form.qty) * Number(form.cost))}</b>
-          </div>
-          <ModalActions
-            close={() => setModal(null)}
-            submit={create}
-            label="Create purchase order"
-          />
+                </select>
+              </Field>
+              <Field label="Quantity">
+                <input
+                  type="number"
+                  step="any"
+                  value={form.qty}
+                  onChange={(e) => setForm({ ...form, qty: e.target.value })}
+                />
+              </Field>
+              <Field label="Unit cost (LKR)">
+                <input
+                  type="number"
+                  step="any"
+                  value={form.cost}
+                  onChange={(e) => setForm({ ...form, cost: e.target.value })}
+                />
+              </Field>
+            </fieldset>
+            <div className="total-bar">
+              <span>Purchase total</span>
+              <b>{money(Number(form.qty) * Number(form.cost))}</b>
+            </div>
+            {itemError && (
+              <p role="alert" className="my-3 text-sm text-red-700">
+                {itemError}{" "}
+                {!purchaseItems.length && (
+                  <button type="button" className="table-action" onClick={loadPurchaseItems} disabled={loadingItems || savingPurchase}>
+                    Retry
+                  </button>
+                )}
+              </p>
+            )}
+            <div className="modal-actions">
+              <Button type="button" variant="secondary" onClick={() => setModal(null)} disabled={savingPurchase}>Cancel</Button>
+              <Button type="submit" disabled={savingPurchase || loadingItems || !form.itemId}>
+                {savingPurchase ? "Creating..." : "Create purchase order"}
+              </Button>
+            </div>
+          </form>
         </Modal>
       )}
       {modal === "receive" && (

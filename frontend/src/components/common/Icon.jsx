@@ -69,6 +69,12 @@ export function Icon({ name, size = 18 }) {
         <path d="m21 21-4.35-4.35" />
       </>
     ),
+    info: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5m0-8h.01" />
+      </>
+    ),
     plus: <path d="M12 5v14M5 12h14" />,
     arrow: <path d="m9 18 6-6-6-6" />,
     close: <path d="M18 6 6 18M6 6l12 12" />,
