@@ -1,5 +1,6 @@
 import { Button, Modal } from "../../../components/common";
 import { useSupplierItems } from "../hooks/useSupplierItems.js";
+import { pricingBasis, quotation } from "../utils/purchaseForm.js";
 import { assignmentStatus, itemTypeLabel } from "../utils/supplierItemForm.js";
 
 export function SupplierItemsSummary({ supplier, onOpen }) {
@@ -33,12 +34,13 @@ export function SupplierItemsDetails({ supplier, onClose }) {
       {data && (data.items.length ? (
         <div className="table-wrap" tabIndex={0} role="region" aria-label="Saved mappings">
           <table aria-label="Saved supplier item mappings">
-            <thead><tr><th>Item Code</th><th>Item Name</th><th>Item Type</th><th>Unit</th><th>Description</th><th>Availability</th></tr></thead>
+            <thead><tr><th>Item Code</th><th>Item Name</th><th>Item Type</th><th>Unit</th><th>Price for Quantity (LKR)</th><th>Description</th><th>Availability</th></tr></thead>
             <tbody>
               {data.items.map((item) => (
                 <tr key={item.supplier_item_id}>
                   <td>{item.item_code}</td><td>{item.item_name}</td><td>{itemTypeLabel(item.item_type)}</td>
                   <td>{item.unit || "—"}</td>
+                  <td>{quotation(item)}{item.unit_cost == null && <small>Pricing quantity {pricingBasis(item)}</small>}</td>
                   <td className="whitespace-pre-wrap wrap-anywhere">{item.item_description || "—"}</td>
                   <td>{assignmentStatus(item, data.supplier.is_active)}</td>
                 </tr>

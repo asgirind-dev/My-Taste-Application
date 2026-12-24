@@ -1,3 +1,4 @@
+import { recordAuditLog } from "../../../shared/utils/auditLogger.js";
 import { createHash } from "node:crypto";
 import pool from "../../../config/db.js";
 import { isPurchasableItemType } from "../../../../../shared/supplierItems.mjs";
@@ -36,7 +37,7 @@ async function readSupplierItems(supplierId, client) {
   if (!record) throw new SupplierError(404, "Supplier not found.");
   const { items, ...supplier } = record;
   const revisions = items.map((item) => [
-    item.supplier_item_id, item.is_active, item.item_description, item.updated_at,
+    item.supplier_item_id, item.is_active, item.item_description, item.unit_cost, item.pricing_quantity, item.updated_at,
   ]);
   const revision = createHash("sha256").update(JSON.stringify([
     supplier.supplier_id, supplier.supplier_name, supplier.contact_number,
@@ -59,7 +60,7 @@ export async function lockSupplierItems(client, supplierId, expectedRevision) {
   return snapshot.items;
 }
 
-export async function saveSuppliedItems(client, supplierId, items, existing = []) {
+export async function saveSuppliedItems(client, supplierId, items, existing = [], userId) {
   const activeIds = new Set(existing.filter((item) => item.is_active).map((item) => item.item_id));
   const additions = items.filter((item) => !activeIds.has(item.item_id));
   if (additions.length) {
@@ -76,20 +77,45 @@ export async function saveSuppliedItems(client, supplierId, items, existing = []
       if (message) throw invalidAssignment(`supplied_items.${index}.item_id`, message);
     });
   }
-  await repository.replaceActiveItems(client, supplierId, items);
+  // Resolve omissions against the locked snapshot, including inactive mappings.
+  const previous = new Map(existing.map((item) => [item.item_id, item]));
+  const resolved = items.map((item) => ({
+    ...item,
+    pricing_quantity: item.pricing_quantity ?? previous.get(item.item_id)?.pricing_quantity ?? "1",
+    unit_cost: item.unit_cost === undefined ? previous.get(item.item_id)?.unit_cost ?? null : item.unit_cost,
+  }));
+  await repository.replaceActiveItems(client, supplierId, resolved);
+  if (items.some((item) => item.unit_cost !== undefined || item.pricing_quantity !== undefined)) {
+    const saved = await readSupplierItems(supplierId, client);
+    const changes = saved.items.filter((item) => {
+      const old = previous.get(item.item_id);
+      return (old?.unit_cost ?? null) !== item.unit_cost || (old?.pricing_quantity ?? "1.00") !== item.pricing_quantity;
+    });
+    if (changes.length) {
+      await recordAuditLog(client, {
+        userId, action: "SUPPLIER_ITEM_PRICE_UPDATE", entityName: "suppliers", entityId: supplierId,
+        oldValues: changes.map(({ item_id }) => ({
+          item_id, unit_cost: previous.get(item_id)?.unit_cost ?? null,
+          pricing_quantity: previous.get(item_id)?.pricing_quantity ?? null,
+        })),
+        newValues: changes.map(({ item_id, unit_cost, pricing_quantity }) => ({ item_id, unit_cost, pricing_quantity })),
+      });
+    }
+    return saved;
+  }
 }
 
 export function getSupplierItems(id) {
   return readSupplierItems(requireId(id, "supplier"));
 }
 
-export function updateSupplierItems(id, input) {
+export function updateSupplierItems(id, input, userId) {
   const supplierId = requireId(id, "supplier");
   const { items, revision } = validateSuppliedItems(input, { revisionRequired: true });
   return withSupplierTransaction(async (client) => {
     const existing = await lockSupplierItems(client, supplierId, revision);
-    await saveSuppliedItems(client, supplierId, items, existing);
-    return readSupplierItems(supplierId, client);
+    const saved = await saveSuppliedItems(client, supplierId, items, existing, userId);
+    return saved ?? readSupplierItems(supplierId, client);
   });
 }
 

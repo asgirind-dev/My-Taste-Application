@@ -1,4 +1,4 @@
-import { validateItemDescription } from "../../../../../shared/supplierItems.mjs";
+import { costError, isPricingQuantity, isValidAmount, pricingQuantityError, validateItemDescription } from "../../../../../shared/supplierItems.mjs";
 import { SupplierError, validateSupplierId } from "./supplierValidator.js";
 
 export function invalidAssignment(field, message) {
@@ -28,7 +28,12 @@ export function validateSuppliedItems(input, { required = false, revisionRequire
       ids.add(itemId);
       const description = validateItemDescription(item.item_description);
       if (description.error) throw invalidAssignment(`${path}.item_description`, description.error);
-      return { item_id: itemId, item_description: description.value };
+      const { pricing_quantity, unit_cost: cost } = item;
+      if (pricing_quantity !== undefined && !isPricingQuantity(pricing_quantity)) {
+        throw invalidAssignment(`${path}.pricing_quantity`, pricingQuantityError);
+      }
+      if (cost != null && !isValidAmount(cost)) throw invalidAssignment(`${path}.unit_cost`, costError);
+      return { item_id: itemId, item_description: description.value, pricing_quantity, unit_cost: cost };
     }),
   };
 }

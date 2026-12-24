@@ -21,3 +21,16 @@ export function validateItemDescription(value) {
   }
   return { value: trimmed || null };
 }
+
+export const costError = "Enter a non-negative cost with up to 12 whole and 2 decimal digits.";
+
+export function isValidAmount(value) {
+  return (typeof value === "string" || typeof value === "number")
+    && /^\d{1,12}(\.\d{1,2})?$/.test(String(value));
+}
+
+export const pricingQuantityError = "Enter a pricing quantity greater than zero with up to 12 whole and 2 decimal digits.";
+
+export function isPricingQuantity(value) {
+  return isValidAmount(value) && /[1-9]/.test(String(value));
+}

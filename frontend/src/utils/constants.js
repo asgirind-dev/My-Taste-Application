@@ -22,9 +22,9 @@ export const roles = [
 ];
 
 export const roleRoutes = {
-  SYSTEM_ADMIN: ["dashboard", "settings", "credit", "reports", "notifications", "ledger", "audit"],
+  SYSTEM_ADMIN: ["dashboard", "settings", "credit", "reports", "notifications", "ledger", "audit", "receiving"],
   Administrator: ["dashboard", "settings", "credit", "reports", "notifications", "ledger", "audit"],
-  PROCUREMENT_OFFICER: ["dashboard", "suppliers", "purchases", "invoices", "distribution", "reports", "notifications"],
+  PROCUREMENT_OFFICER: ["dashboard", "suppliers", "purchases", "receiving", "invoices", "distribution", "reports", "notifications"],
   "Stock Keeper": ["dashboard", "suppliers", "purchases", "invoices", "distribution", "reports", "notifications"],
   HEAD_BAKER: ["dashboard", "production", "distribution", "reports", "notifications"],
   "Bakery Supervisor": ["dashboard", "production", "distribution", "reports", "notifications"],
@@ -61,6 +61,7 @@ export const navMeta = {
   dashboard: { label: "Overview", icon: "dashboard" },
   suppliers: { label: "Suppliers & Items", icon: "users" },
   purchases: { label: "Purchasing", icon: "cart" },
+  receiving: { label: "Goods Receiving", icon: "truck" },
   invoices: { label: "Invoices & Payments", icon: "file" },
   production: { label: "Bakery Production", icon: "store" },
   distribution: { label: "Stock Distribution", icon: "truck" },
@@ -85,6 +86,7 @@ export const routeToPath = {
   audit: "/audit",
   suppliers: "/suppliers",
   purchases: "/purchases",
+  receiving: "/goods-receipts",
   invoices: "/invoices",
   distribution: "/distribution",
   production: "/production",

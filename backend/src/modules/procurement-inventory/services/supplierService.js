@@ -43,7 +43,7 @@ async function rejectDuplicate(client, data, name, supplierId) {
   }
 }
 
-async function saveSupplier(data, supplierId, assignments) {
+async function saveSupplier(data, supplierId, assignments, userId) {
   const name = comparableSupplierName(data.supplier_name);
   try {
     return await withSupplierTransaction(async (client) => {
@@ -59,7 +59,7 @@ async function saveSupplier(data, supplierId, assignments) {
       const saved = supplierId === null
         ? await suppliers.createSupplier(data, client)
         : requireSupplier(await suppliers.updateSupplier(supplierId, data, client));
-      if (assignments) await saveSuppliedItems(client, saved.supplier_id, assignments.items, existing);
+      if (assignments) await saveSuppliedItems(client, saved.supplier_id, assignments.items, existing, userId);
       return saved;
     });
   } catch (error) {
@@ -82,22 +82,22 @@ export async function getSupplier(id) {
   return requireSupplier(await suppliers.findSupplierById(requireId(id)));
 }
 
-export function createSupplier(input) {
+export function createSupplier(input, userId) {
   const data = requireData(input);
   const assignments = Object.hasOwn(input ?? {}, "supplied_items")
     ? validateSuppliedItems(input, { required: true })
     : undefined;
-  return saveSupplier(data, null, assignments);
+  return saveSupplier(data, null, assignments, userId);
 }
 
-export function updateSupplier(id, input) {
+export function updateSupplier(id, input, userId) {
   const supplierId = requireId(id);
   const data = requireData(input);
   const assignments = Object.hasOwn(input ?? {}, "supplied_items")
     ? validateSuppliedItems(input, { revisionRequired: true })
     : undefined;
   // Omitted optional fields are cleared to null as in existing supplier PUT requests.
-  return saveSupplier(data, supplierId, assignments);
+  return saveSupplier(data, supplierId, assignments, userId);
 }
 
 export async function setSupplierStatus(id, isActive) {

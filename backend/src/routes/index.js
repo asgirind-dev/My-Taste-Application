@@ -6,7 +6,7 @@ import bakeryProductionRoutes from "../modules/bakery-production/routes/index.js
 import stockDistributionRoutes from "../modules/stock-distribution/routes/index.js";
 import administrationRoutes from "../modules/administration/routes/index.js";
 import posSalesRoutes from "../modules/pos-sales/routes/index.js";
-import voidRoutes from "../modules/pos-sales/routes/void.routes.js";
+import voidRoutes from "../modules/pos-sales/routes/voidroutes.js";
 import employeeCreditRoutes from "../modules/employee-credit/routes/index.js";
 
 const router = Router();

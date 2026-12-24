@@ -1,8 +1,8 @@
-import { Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
 import MainLayout from "../../components/layout/MainLayout";
 import { SignIn } from "../../components/layout/SignIn";
 import { useDemo } from "../../contexts/DemoStateContext";
-import { roleRoutes } from "../../utils";
+import { roleRoutes, routeToPath } from "../../utils";
 
 // administration
 import { AdministrationPage } from "../../features/administration/pages/AdministrationPage";
@@ -13,6 +13,7 @@ import { AdminDashboardPage } from "../../features/administration/pages/Dashboar
 // procurement
 import { ProcurementInventoryPage } from "../../features/procurement-inventory/pages/ProcurementInventoryPage";
 import { PurchasesPage } from "../../features/procurement-inventory/pages/PurchasesPage";
+import { GoodsReceivingPage } from "../../features/procurement-inventory/pages/GoodsReceivingPage";
 import { InvoicesPage } from "../../features/procurement-inventory/pages/InvoicesPage";
 import { StockDashboardPage } from "../../features/procurement-inventory/pages/DashboardPage";
 
@@ -46,6 +47,15 @@ function ProtectedRoute({ route }) {
   }
 
   return <Outlet />;
+}
+
+function GoodsReceivingRoute() {
+  const { pathname, search, hash } = useLocation();
+  // Sidebar and breadcrumb lookups use the exact pathname.
+  if (pathname !== routeToPath.receiving) {
+    return <Navigate replace to={{ pathname: routeToPath.receiving, search, hash }} />;
+  }
+  return <GoodsReceivingPage />;
 }
 
 function DashboardRouter() {
@@ -96,6 +106,10 @@ export default function AppRouter() {
         </Route>
         <Route element={<ProtectedRoute route="purchases" />}>
           <Route path="/purchases" element={<PurchasesPage />} />
+        </Route>
+        <Route element={<ProtectedRoute route="receiving" />}>
+          <Route path={routeToPath.receiving} element={<GoodsReceivingRoute />} />
+          <Route path="/goods-receiving" element={<GoodsReceivingRoute />} />
         </Route>
         <Route element={<ProtectedRoute route="invoices" />}>
           <Route path="/invoices" element={<InvoicesPage />} />

@@ -14,10 +14,14 @@ export async function apiRequest(endpoint, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    const error = new Error(data.message || `API request failed: ${response.status}`);
+    const error = new Error(
+      data.message || `API request failed: ${response.status}`
+    );
+
     error.status = response.status;
     error.code = data.code;
     error.errors = data.errors;
+
     throw error;
   }
 
@@ -27,4 +31,40 @@ export async function apiRequest(endpoint, options = {}) {
 // Database health check
 export async function getDatabaseHealth() {
   return apiRequest("/database-health");
+}
+
+// User login
+export async function loginUser(username, password) {
+  return apiRequest("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({
+      username,
+      password,
+    }),
+  });
+}
+
+// Backward compatibility
+export async function login(credentials) {
+  return loginUser(credentials.username, credentials.password);
+}
+
+// Get authenticated user session
+export async function getMe(token) {
+  return apiRequest("/auth/me", {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+}
+
+// Get authenticated user permissions
+export async function getPermissions(token) {
+  return apiRequest("/auth/me/permissions", {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
 }

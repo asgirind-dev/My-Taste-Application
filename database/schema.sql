@@ -1,5 +1,7 @@
 -- Canonical SQL for Supplier Management, Item Master, and their catalog references.
 -- This snapshot is for a fresh isolated database. Use migrations to upgrade existing databases.
+-- GRN extensions depend on the shared purchase and receipt tables outside this catalog.
+-- After those tables exist, use migrations/20261224_add_goods_receipt_rejections.sql.
 
 BEGIN;
 
@@ -65,6 +67,10 @@ CREATE TABLE public.supplier_items (
     supplier_id integer NOT NULL,
     item_id integer NOT NULL,
     item_description text,
+    pricing_quantity numeric(14,2) NOT NULL DEFAULT 1,
+    CONSTRAINT chk_supplier_items_pricing_quantity CHECK (pricing_quantity > 0 AND pricing_quantity <> 'NaN'::numeric),
+    unit_cost numeric(14,2),
+    CONSTRAINT chk_supplier_items_unit_cost CHECK (unit_cost >= 0),
     is_active boolean NOT NULL DEFAULT true,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
