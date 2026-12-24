@@ -1,7 +1,7 @@
 import { ITEM_TYPE_LABELS } from "../../../../../shared/itemTypes.mjs";
-import { isPurchasableItemType, validateItemDescription } from "../../../../../shared/supplierItems.mjs";
+import { costError, isPricingQuantity, pricingQuantityError, isValidAmount, isPurchasableItemType, validateItemDescription } from "../../../../../shared/supplierItems.mjs";
 
-export const emptySupplierItemDraft = { type: "", itemId: "", description: "" };
+export const emptySupplierItemDraft = { type: "", itemId: "", description: "", cost: "", pricingQuantity: "1" };
 
 export function itemTypeLabel(type) {
   return Object.hasOwn(ITEM_TYPE_LABELS, type) ? ITEM_TYPE_LABELS[type] : type;
@@ -19,7 +19,7 @@ export function itemChoices(catalog, assigned, type) {
 }
 
 export function prepareSuppliedItems(items, draft, required) {
-  if (draft.type || draft.itemId || draft.description.trim()) {
+  if (draft.type || draft.itemId || draft.cost || draft.description.trim()) {
     return { errors: { draft: "Add the unfinished item or clear the selection before saving." } };
   }
   if (required && !items.length) return { errors: { supplied_items: "Add at least one supplied item." } };
@@ -28,7 +28,13 @@ export function prepareSuppliedItems(items, draft, required) {
   const supplied_items = items.map((item, index) => {
     const description = validateItemDescription(item.item_description);
     if (description.error) errors[`supplied_items.${index}.item_description`] = description.error;
-    return { item_id: item.item_id, item_description: description.value };
+    const cost = item.unit_cost;
+    const pricing_quantity = item.pricing_quantity === undefined ? "1" : item.pricing_quantity;
+    if (!isPricingQuantity(pricing_quantity)) errors[`supplied_items.${index}.pricing_quantity`] = pricingQuantityError;
+    if ((required || item.priceRequired || cost != null) && !isValidAmount(cost)) {
+      errors[`supplied_items.${index}.unit_cost`] = costError;
+    }
+    return { item_id: item.item_id, item_description: description.value, unit_cost: cost, pricing_quantity };
   });
   return { errors, supplied_items };
 }

@@ -605,6 +605,10 @@ td small {
   color: #1d65a7;
   background: #eaf3fc;
 }
+.badge-gray {
+  color: #4b5563;
+  background: #f3f4f6;
+}
 .table-tools {
   display: flex;
   align-items: center;

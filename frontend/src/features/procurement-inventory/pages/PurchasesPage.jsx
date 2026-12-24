@@ -1,325 +1,204 @@
-import { useState } from "react";
-import {
-  Badge,
-  Button,
-  Card,
-  Field,
-  Icon,
-  Modal,
-  ModalActions,
-  PageHeader,
-} from "../../../components/common";
+﻿import { useCallback, useDeferredValue, useRef, useState } from "react";
+import { Badge, Button, Card, Field, Icon, Modal, PageHeader } from "../../../components/common";
 import { useDemo } from "../../../contexts/DemoStateContext";
-import { money, today } from "../../../utils";
-import { getItemById, getItems } from "../services/itemService.js";
+import { PurchaseForm } from "../components/PurchaseForm.jsx";
+import { PurchaseDetails } from "../components/PurchaseDetails.jsx";
+import { usePurchaseResource } from "../hooks/usePurchaseResource.js";
+import { cancelPurchase, getPurchase, getPurchaseOptions, getPurchases, getPurchaseStats, orderPurchase } from "../services/purchaseService.js";
+import { formatLkr, purchaseStatuses } from "../utils/purchaseForm.js";
+
+const initialFilters = { search: "", supplier_id: "", status: "", date_from: "", date_to: "" };
+const statsCards = {
+  total_purchases: "Total purchases",
+  pending_deliveries: "Pending deliveries",
+  partially_received: "Partially received",
+  fully_received: "Fully received",
+};
+
+function RequestError({ error, retry }) {
+  return error && (
+    <div role="alert" className="m-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+      <p>{error.message}</p>
+      <button type="button" className="table-action mt-2" onClick={retry}>Try again</button>
+    </div>
+  );
+}
+
+function StatusBadge({ value }) {
+  const [label, tone] = purchaseStatuses[value] ?? [value, "gray"];
+  return <Badge tone={tone}>{label}</Badge>;
+}
 
 export function PurchasesPage() {
-  const { state, setState, notify } = useDemo();
-  const [modal, setModal] = useState(null);
-  const [selected, setSelected] = useState(
-    state.purchases.find((x) => x.status !== "Received")?.id || ""
-  );
-  const [form, setForm] = useState({
-    supplier: state.suppliers[0]?.name || "",
-    itemId: "",
-    qty: "100",
-    cost: "210",
-  });
+  const { notify, user } = useDemo();
+  const [filters, setFilters] = useState(initialFilters);
+  const [page, setPage] = useState(1);
+  const [refresh, setRefresh] = useState(0);
+  const [dialog, setDialog] = useState(null);
+  const [actionError, setActionError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const returnFocus = useRef(null);
+  const search = useDeferredValue(filters.search);
+  const query = new URLSearchParams(Object.entries({ ...filters, search, page }).filter(([, value]) => value !== "")).toString();
+  const invalidRange = filters.date_from && filters.date_to && filters.date_from > filters.date_to;
+  const loadList = useCallback((signal) => getPurchases(query, signal), [query]);
+  const id = dialog?.id;
+  const loadDetail = useCallback((signal) => getPurchase(id, signal), [id]);
+  const options = usePurchaseResource(getPurchaseOptions, refresh);
+  const list = usePurchaseResource(invalidRange ? null : loadList, refresh);
+  const stats = usePurchaseResource(getPurchaseStats, refresh);
+  const details = usePurchaseResource(id ? loadDetail : null, refresh);
+  const purchase = details.data;
+  const filtered = Object.values(filters).some(Boolean);
+  const lastPage = Math.max(1, Math.ceil((list.data?.total ?? 0) / (list.data?.limit ?? 20)));
 
-  const [purchaseItems, setPurchaseItems] = useState([]);
-  const [loadingItems, setLoadingItems] = useState(false);
-  const [savingPurchase, setSavingPurchase] = useState(false);
-  const [itemError, setItemError] = useState("");
-
-  async function loadPurchaseItems() {
-    setLoadingItems(true);
-    setItemError("");
-    try {
-      const activeItems = (await getItems({ activeOnly: true })).filter((item) => item.item_type === "RAW_MATERIAL");
-      setPurchaseItems(activeItems);
-      setForm((current) => ({
-        ...current,
-        itemId: activeItems.some((item) => String(item.item_id) === current.itemId) ? current.itemId : "",
-      }));
-    } catch (error) {
-      setPurchaseItems([]);
-      setItemError(error.message);
-    } finally {
-      setLoadingItems(false);
-    }
+  function reload() {
+    setRefresh((current) => current + 1);
   }
 
-  function openPurchaseForm() {
-    setModal("create");
-    if (!loadingItems) loadPurchaseItems();
+  function changeFilter(name, value) {
+    setPage(1);
+    setFilters((current) => ({ ...current, [name]: value }));
   }
 
-  const create = async (event) => {
-    event.preventDefault();
-    if (loadingItems || savingPurchase || !form.itemId) return;
-    setSavingPurchase(true);
-    setItemError("");
-    try {
-      const qty = Number(form.qty);
-      const cost = Number(form.cost);
-      if (!Number.isFinite(qty) || !Number.isFinite(cost) || qty <= 0 || cost <= 0) {
-        throw new Error("Enter valid quantity and unit cost");
-      }
-      const item = await getItemById(form.itemId);
-      if (!item.is_active || item.item_type !== "RAW_MATERIAL") {
-        await loadPurchaseItems();
-        throw new Error("This item is unavailable for new purchase orders. Select another raw material.");
-      }
-      setState((s) => ({
-        ...s,
-        purchases: [
-          ...s.purchases,
-          {
-            id: `PO-2026-${String(s.purchases.length + 1).padStart(4, "0")}`,
-            supplier: form.supplier,
-            date: today(),
-            item: item.item_name,
-            qty,
-            unitCost: cost,
-            status: "Awaiting receipt",
-            received: 0,
-          },
-        ],
-      }));
-      setModal(null);
-      notify("Purchase order created — inventory was not changed");
-    } catch (error) {
-      setItemError(error.message);
-    } finally {
-      setSavingPurchase(false);
-    }
-  };
+  function open(next, trigger) {
+    returnFocus.current = trigger;
+    setActionError("");
+    setDialog(next);
+  }
 
-  const receive = () => {
-    const po = state.purchases.find((x) => x.id === selected);
-    if (!po || po.status === "Received")
-      return notify("This purchase has already been fully received");
-    const remaining = po.qty - po.received;
-    setState((s) => ({
-      ...s,
-      purchases: s.purchases.map((x) =>
-        x.id === po.id ? { ...x, received: x.qty, status: "Received" } : x
-      ),
-      inventory: {
-        ...s.inventory,
-        "Central Warehouse": {
-          ...s.inventory["Central Warehouse"],
-          [po.item]: (s.inventory["Central Warehouse"][po.item] || 0) + remaining,
-        },
-      },
-      audit: [
-        {
-          id: `AUD-${Date.now()}`,
-          time: new Date().toLocaleString(),
-          user: "Ruwan Perera",
-          role: "Stock Keeper",
-          location: "Central Warehouse",
-          action: "Confirmed goods receipt",
-          record: `GR-2026-${String(s.audit.length + 1).padStart(4, "0")}`,
-          result: "Success",
-        },
-        ...s.audit,
-      ],
-    }));
-    setModal(null);
-    notify(`${remaining} units received; central inventory and movement history updated`);
-  };
+  function close() {
+    if (inFlight.current) return;
+    setDialog(null);
+    requestAnimationFrame(() => returnFocus.current?.focus());
+  }
+
+  function saved(result) {
+    const messages = { ORDERED: "Purchase order placed.", CANCELLED: "Purchase cancelled.", DRAFT: "Purchase draft saved." };
+    notify(messages[result.status]);
+    setActionError("");
+    setDialog({ id: result.purchase_id, mode: "detail" });
+    reload();
+  }
+
+  async function mutate(action) {
+    if (inFlight.current) return;
+    const cancelling = action === "cancel";
+    const message = cancelling
+      ? `Cancel ${purchase.reference_no}? The purchase will remain in your history.`
+      : "Place this order? Ordered purchases cannot be edited. This records the order in My Taste.";
+    if (!window.confirm(message)) return;
+    inFlight.current = true;
+    setBusy(true);
+    setActionError("");
+    try {
+      const result = cancelling
+        ? await cancelPurchase(purchase.purchase_id)
+        : await orderPurchase(purchase.purchase_id, { revision: purchase.revision });
+      saved(result);
+    } catch (error) {
+      setActionError(error.message);
+    } finally {
+      setBusy(false);
+      inFlight.current = false;
+    }
+  }
 
   return (
     <>
-      <PageHeader
-        eyebrow="PROCUREMENT"
-        title="Purchase orders & goods receipts"
-        description="A purchase only changes stock after physical receipt is confirmed."
-        actions={
-          <>
-            <Button variant="secondary" onClick={() => setModal("receive")}>
-              <Icon name="truck" /> Receive goods
-            </Button>
-            <Button onClick={openPurchaseForm}>
-              <Icon name="plus" /> Create purchase order
-            </Button>
-          </>
-        }
+      <PageHeader eyebrow="PROCUREMENT & INVENTORY" title="Stock Purchasing Management"
+        description="Manage supplier orders and track delivery progress at the Central Warehouse."
+        actions={<Button disabled={!options.data?.capabilities.create} onClick={(event) => open({ mode: "new" }, event.currentTarget)}>
+          <Icon name="plus" /> New purchase
+        </Button>}
       />
-      <div className="rule-banner">
-        <Icon name="box" />
-        <div>
-          <b>Inventory control rule</b>
-          <span>
-            Drafting or approving a purchase order does not increase stock. Only a confirmed goods
-            receipt posts inventory.
-          </span>
-        </div>
+      <RequestError error={options.error || stats.error} retry={reload} />
+      <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {Object.entries(statsCards).map(([key, label]) => (
+          <Card key={key}><div className="p-4">
+            <p className="text-sm text-gray-600">{label}</p>
+            <strong className="text-2xl">{stats.data?.[key] ?? "—"}</strong>
+          </div></Card>
+        ))}
       </div>
-      <Card title="Purchase orders" subtitle={`${state.purchases.length} purchase records`}>
-        <div className="table-wrap">
+      <Card title="Purchase orders">
+        <div className="form-grid p-4">
+          <Field label="Search purchases">
+            <input type="search" placeholder="Reference or supplier" maxLength={255} value={filters.search} onChange={(event) => changeFilter("search", event.target.value)} />
+          </Field>
+          <Field label="Supplier">
+            <select value={filters.supplier_id} onChange={(event) => changeFilter("supplier_id", event.target.value)}>
+              <option value="">All suppliers</option>
+              {options.data?.suppliers.map((supplier) => <option key={supplier.supplier_id} value={supplier.supplier_id}>{supplier.supplier_name}</option>)}
+            </select>
+          </Field>
+          <Field label="Status">
+            <select value={filters.status} onChange={(event) => changeFilter("status", event.target.value)}>
+              <option value="">All statuses</option>
+              {Object.entries(purchaseStatuses).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </Field>
+          <Field label="Purchase date from">
+            <input type="date" min="0001-01-01" max="9999-12-31" value={filters.date_from} onChange={(event) => changeFilter("date_from", event.target.value)} />
+          </Field>
+          <Field label="Purchase date to" error={invalidRange ? "End date must be on or after the start date." : undefined}>
+            <input type="date" min="0001-01-01" max="9999-12-31" value={filters.date_to} onChange={(event) => changeFilter("date_to", event.target.value)} />
+          </Field>
+          <div className="flex items-end gap-2">
+            <Button variant="secondary" disabled={!filtered} onClick={() => { setFilters(initialFilters); setPage(1); }}>Clear filters</Button>
+            <Button variant="secondary" onClick={reload}>Refresh</Button>
+          </div>
+        </div>
+        <RequestError error={list.error && list.error.message !== (options.error || stats.error)?.message ? list.error : null} retry={reload} />
+        <div className="table-wrap" aria-busy={list.loading}>
           <table>
-            <thead>
-              <tr>
-                <th>Purchase order</th>
-                <th>Supplier</th>
-                <th>Purchase date</th>
-                <th>Item / quantity</th>
-                <th>Unit cost</th>
-                <th>Total</th>
-                <th>Receipt status</th>
-              </tr>
-            </thead>
+            <thead><tr>
+              <th>Reference</th><th>Purchase date</th><th>Supplier</th><th>Items</th>
+              <th>Total (LKR)</th><th>Delivery progress</th><th>Status</th><th>Recorded by</th><th>Actions</th>
+            </tr></thead>
             <tbody>
-              {state.purchases.map((po) => (
-                <tr key={po.id}>
-                  <td>
-                    <b>{po.id}</b>
+              {list.data?.purchases.map((record) => (
+                <tr key={record.purchase_id}>
+                  <td><b>{record.reference_no}</b></td><td className="whitespace-nowrap">{record.purchase_date}</td>
+                  <td>{record.supplier_name}</td><td>{record.total_items}</td>
+                  <td className="whitespace-nowrap">{formatLkr(record.total_amount)}</td>
+                  <td>{record.delivery_progress.completed_lines} of {record.delivery_progress.total_lines} lines
+                    {record.delivery_progress.inconsistent && <small>Check receipt records</small>}
                   </td>
-                  <td>{po.supplier}</td>
-                  <td>{po.date}</td>
-                  <td>
-                    {po.item}
-                    <small>
-                      {po.received} of {po.qty} received
-                    </small>
-                  </td>
-                  <td>{money(po.unitCost)}</td>
-                  <td>
-                    <b>{money(po.qty * po.unitCost)}</b>
-                  </td>
-                  <td>
-                    <Badge>{po.status}</Badge>
-                  </td>
+                  <td><StatusBadge value={record.status} /></td><td>{record.recorded_by_name}</td>
+                  <td><button type="button" className="table-action" onClick={(event) => open({ mode: "detail", id: record.purchase_id }, event.currentTarget)}>
+                    View details
+                  </button></td>
                 </tr>
               ))}
+              {(list.loading || (list.data && !list.data.purchases.length)) && <tr>
+                <td colSpan={9} className="text-center">
+                  {list.loading ? "Loading purchases…" : page > lastPage ? "This page is empty." : filtered ? "No purchases match your filters." : "No purchases yet."}
+                </td>
+              </tr>}
             </tbody>
           </table>
         </div>
+        {list.data && (lastPage > 1 || page > 1) && (
+          <div className="flex flex-wrap items-center justify-end gap-3 p-4">
+            <span>Page {page} of {lastPage} · {list.data.total} purchases</span>
+            <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(Math.min(page - 1, lastPage))}>Previous</Button>
+            <Button variant="secondary" disabled={page >= lastPage} onClick={() => setPage(page + 1)}>Next</Button>
+          </div>
+        )}
       </Card>
-      {modal === "create" && (
-        <Modal
-          title="Create purchase order"
-          description="Add one line item for this prototype purchase."
-          onClose={() => { if (!savingPurchase) setModal(null); }}
-        >
-          <form onSubmit={create}>
-            <fieldset className="form-grid" disabled={savingPurchase}>
-              <Field label="Supplier">
-                <select
-                  value={form.supplier}
-                  onChange={(e) => setForm({ ...form, supplier: e.target.value })}
-                >
-                  {state.suppliers
-                    .filter((x) => x.active)
-                    .map((x) => (
-                      <option key={x.name}>{x.name}</option>
-                    ))}
-                </select>
-              </Field>
-              <Field label="Item">
-                <select
-                  value={form.itemId}
-                  onChange={(event) => setForm({ ...form, itemId: event.target.value })}
-                  disabled={loadingItems || !purchaseItems.length}
-                  required
-                >
-                  <option value="">{loadingItems ? "Loading items..." : purchaseItems.length ? "Select an item" : "No active raw materials"}</option>
-                  {purchaseItems.map((item) => (
-                    <option key={item.item_id} value={item.item_id}>{item.item_name} ({item.item_code})</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Quantity">
-                <input
-                  type="number"
-                  step="any"
-                  value={form.qty}
-                  onChange={(e) => setForm({ ...form, qty: e.target.value })}
-                />
-              </Field>
-              <Field label="Unit cost (LKR)">
-                <input
-                  type="number"
-                  step="any"
-                  value={form.cost}
-                  onChange={(e) => setForm({ ...form, cost: e.target.value })}
-                />
-              </Field>
-            </fieldset>
-            <div className="total-bar">
-              <span>Purchase total</span>
-              <b>{money(Number(form.qty) * Number(form.cost))}</b>
-            </div>
-            {itemError && (
-              <p role="alert" className="my-3 text-sm text-red-700">
-                {itemError}{" "}
-                {!purchaseItems.length && (
-                  <button type="button" className="table-action" onClick={loadPurchaseItems} disabled={loadingItems || savingPurchase}>
-                    Retry
-                  </button>
-                )}
-              </p>
-            )}
-            <div className="modal-actions">
-              <Button type="button" variant="secondary" onClick={() => setModal(null)} disabled={savingPurchase}>Cancel</Button>
-              <Button type="submit" disabled={savingPurchase || loadingItems || !form.itemId}>
-                {savingPurchase ? "Creating..." : "Create purchase order"}
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-      {modal === "receive" && (
-        <Modal
-          title="Confirm goods receipt"
-          description="Verify physical quantities before posting stock."
-          onClose={() => setModal(null)}
-        >
-          <Field label="Purchase order">
-            <select value={selected} onChange={(e) => setSelected(e.target.value)}>
-              {state.purchases
-                .filter((x) => x.status !== "Received")
-                .map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.id} · {x.item}
-                  </option>
-                ))}
-            </select>
-          </Field>
-          {(() => {
-            const po = state.purchases.find((x) => x.id === selected);
-            return (
-              po && (
-                <div className="receipt-check">
-                  <div>
-                    <span>Ordered</span>
-                    <b>{po.qty}</b>
-                  </div>
-                  <div>
-                    <span>Previously received</span>
-                    <b>{po.received}</b>
-                  </div>
-                  <div>
-                    <span>Receive now</span>
-                    <b>{po.qty - po.received}</b>
-                  </div>
-                </div>
-              )
-            );
-          })()}
-          <label className="checkbox confirm-check">
-            <input type="checkbox" required defaultChecked /> Physical condition and quantity have
-            been verified by the stock keeper.
-          </label>
-          <ModalActions
-            close={() => setModal(null)}
-            submit={receive}
-            label="Confirm goods receipt"
-          />
-        </Modal>
-      )}
+
+      {dialog && id && !purchase && <Modal title="Purchase details" onClose={close} focusOnOpen>
+        {details.loading && <p role="status">Loading purchase…</p>}
+        <RequestError error={details.error} retry={reload} />
+      </Modal>}
+      {dialog?.mode === "detail" && purchase && <PurchaseDetails purchase={purchase} close={close}
+        edit={options.data ? () => setDialog({ mode: "edit", id }) : undefined}
+        order={() => mutate("order")} cancel={() => mutate("cancel")} busy={busy} error={actionError} />}
+      {options.data && (dialog?.mode === "new" || (dialog?.mode === "edit" && purchase)) &&
+        <PurchaseForm draft={dialog.mode === "edit" ? purchase : undefined} options={options.data}
+          user={user} onSaved={saved} onClose={dialog.mode === "edit" ? () => setDialog({ mode: "detail", id }) : close} />}
     </>
   );
 }

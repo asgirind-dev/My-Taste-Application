@@ -30,11 +30,11 @@ export const getAllSuppliers = respond(
   { list: true },
 );
 export const getSupplierById = respond((req) => suppliers.getSupplier(req.params.id));
-export const addSupplier = respond((req) => suppliers.createSupplier(req.body), {
+export const addSupplier = respond((req) => suppliers.createSupplier(req.body, req.user?.user_id), {
   status: 201,
   message: "Supplier created successfully.",
 });
-export const editSupplier = respond((req) => suppliers.updateSupplier(req.params.id, req.body), {
+export const editSupplier = respond((req) => suppliers.updateSupplier(req.params.id, req.body, req.user?.user_id), {
   message: "Supplier updated successfully.",
 });
 export const deactivateSupplier = respond((req) => suppliers.setSupplierStatus(req.params.id, false), {

@@ -11,6 +11,7 @@ const revision = "supplied_items_revision";
 let api;
 let catalog;
 let legacyId;
+const insertMapping = "INSERT INTO supplier_items (supplier_id, item_id, item_description) VALUES ($1, $2, $3) RETURNING *";
 
 test("combined supplier requests report field errors before using a database", async (t) => {
   const connect = t.mock.method(api.pool, "connect", () => assert.fail("Invalid payload reached the database"));
@@ -74,8 +75,29 @@ before(async () => {
   `);
   catalog = Object.fromEntries(records.rows.map(({ item_id, item_code }) => [item_code.slice(5), item_id]));
   const migration = await readFile(new URL("migrations/20261210_create_supplier_items.sql", schemaRoot), "utf8");
-  assert.ok(schema.includes(migration.split("BEGIN;")[1].trim()), "Canonical schema and migration must agree");
+  const original = schema.replace(/^[ ]{4}(?:pricing_quantity numeric|unit_cost numeric|CONSTRAINT chk_supplier_items_(?:unit_cost|pricing_quantity)).*\r?\n/gm, "");
+  assert.ok(original.includes(migration.split("BEGIN;")[1].trim()), "Canonical schema and migration must agree");
   await api.pool.query(migration);
+  assert.deepEqual(await api.pool.query("SELECT 1 FROM supplier_items").then(({ rows }) => rows), []);
+  const inserted = await api.pool.query(
+    insertMapping,
+    [legacyId, catalog.RAW, "😀".repeat(500)],
+  );
+  const mapping = inserted.rows[0];
+  const pricing = await readFile(new URL("migrations/20261221_add_supplier_item_unit_cost.sql", schemaRoot), "utf8");
+  await api.pool.query(pricing);
+  await api.pool.query("UPDATE supplier_items SET unit_cost = 19.99");
+  await api.pool.query("INSERT INTO supplier_items (supplier_id, item_id, is_active) VALUES ($1, $2, false)", [legacyId, catalog.BEV]);
+  const quantities = await readFile(new URL("migrations/20261223_add_supplier_pricing_quantity.sql", schemaRoot), "utf8");
+  await api.pool.query(quantities);
+  assert.deepEqual((await api.pool.query("SELECT unit_cost, pricing_quantity FROM supplier_items ORDER BY item_id")).rows,
+    [{ unit_cost: "19.99", pricing_quantity: "1.00" }, { unit_cost: null, pricing_quantity: "1.00" }]);
+  await assert.rejects(api.pool.query("UPDATE supplier_items SET pricing_quantity = 0"), { constraint: "chk_supplier_items_pricing_quantity" });
+  await api.pool.query("DELETE FROM supplier_items WHERE NOT is_active");
+  await api.pool.query("UPDATE supplier_items SET unit_cost = null");
+  assert.deepEqual((await api.pool.query("SELECT * FROM supplier_items")).rows, [{ ...mapping, unit_cost: null, pricing_quantity: "1.00" }]);
+  await assert.rejects(api.pool.query("UPDATE supplier_items SET unit_cost = -0.01"), { constraint: "chk_supplier_items_unit_cost" });
+  await assert.rejects(api.pool.query("UPDATE supplier_items SET unit_cost = 1000000000000"), { code: "22003" });
 });
 
 after(async () => { await api?.close(); });
@@ -101,17 +123,15 @@ async function purchasing(itemId) {
 }
 
 integration("migration preserves existing records and enforces identity, foreign keys, uniqueness, and description length", async () => {
-  assert.equal((await snapshot(legacyId)).supplier.supplier_name, "Legacy supplier");
-  assert.deepEqual(await api.pool.query("SELECT 1 FROM supplier_items").then(({ rows }) => rows), []);
-  const sql = "INSERT INTO supplier_items (supplier_id, item_id, item_description) VALUES ($1, $2, $3) RETURNING *";
-  const { rows: [mapping] } = await api.pool.query(sql, [legacyId, catalog.RAW, "😀".repeat(500)]);
+  const { rows: [mapping] } = await api.pool.query("SELECT * FROM supplier_items WHERE supplier_id = $1", [legacyId]);
   assert.ok(mapping.supplier_item_id > 0);
+  assert.equal((await snapshot(legacyId)).supplier.supplier_name, "Legacy supplier");
   assert.equal(mapping.is_active, true);
   assert.ok(mapping.created_at && mapping.updated_at);
-  await assert.rejects(api.pool.query(sql, [legacyId, catalog.RAW, null]), { code: "23505", constraint: "uq_supplier_items" });
-  await assert.rejects(api.pool.query(sql, [9999, catalog.RAW, null]), { code: "23503", constraint: "fk_supplier_items_supplier_id" });
-  await assert.rejects(api.pool.query(sql, [legacyId, 9999, null]), { code: "23503", constraint: "fk_supplier_items_item_id" });
-  await assert.rejects(api.pool.query(sql, [legacyId, catalog.BEV, "a".repeat(501)]), { code: "23514", constraint: "chk_supplier_items_description_length" });
+  await assert.rejects(api.pool.query(insertMapping, [legacyId, catalog.RAW, null]), { code: "23505", constraint: "uq_supplier_items" });
+  await assert.rejects(api.pool.query(insertMapping, [9999, catalog.RAW, null]), { code: "23503", constraint: "fk_supplier_items_supplier_id" });
+  await assert.rejects(api.pool.query(insertMapping, [legacyId, 9999, null]), { code: "23503", constraint: "fk_supplier_items_item_id" });
+  await assert.rejects(api.pool.query(insertMapping, [legacyId, catalog.BEV, "a".repeat(501)]), { code: "23514", constraint: "chk_supplier_items_description_length" });
   await assert.rejects(api.pool.query("DELETE FROM suppliers WHERE supplier_id = $1", [legacyId]),
     { constraint: "fk_supplier_items_supplier_id" });
   await assert.rejects(api.pool.query("DELETE FROM items WHERE item_id = $1", [catalog.RAW]),

@@ -11,10 +11,10 @@ export async function startTestApi(databaseUrl = "postgresql://test:test@127.0.0
 
   return {
     pool,
-    async request(path, method = "GET", body) {
+    async request(path, method = "GET", body, headers = {}) {
       const response = await fetch(`${base}${path}`, {
         method,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify(body),
       });
       return { status: response.status, body: await response.json() };

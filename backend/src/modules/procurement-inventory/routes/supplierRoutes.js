@@ -1,3 +1,4 @@
+import { requirePriceAccess } from "../controllers/supplierItemController.js";
 import { Router } from "express";
 
 import {
@@ -13,9 +14,9 @@ const router = Router();
 
 // Supplier Management
 router.get("/suppliers", getAllSuppliers);
-router.post("/suppliers", addSupplier);
+router.post("/suppliers", requirePriceAccess, addSupplier);
 router.get("/suppliers/:id", getSupplierById);
-router.put("/suppliers/:id", editSupplier);
+router.put("/suppliers/:id", requirePriceAccess, editSupplier);
 router.patch("/suppliers/:id/deactivate", deactivateSupplier);
 router.patch("/suppliers/:id/activate", activateSupplier);
 

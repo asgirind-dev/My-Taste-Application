@@ -1,3 +1,4 @@
+import { supplierWriteOptions } from "./supplierItemService.js";
 import { apiRequest } from "../../../services/api";
 
 const SUPPLIERS_PATH = "/procurement-inventory/suppliers";
@@ -10,19 +11,13 @@ export async function getSuppliers() {
 
 // Create supplier
 export async function createSupplier(payload) {
-  const response = await apiRequest(SUPPLIERS_PATH, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  const response = await apiRequest(SUPPLIERS_PATH, supplierWriteOptions("POST", payload));
   return response.data;
 }
 
 // Update supplier
 export async function updateSupplier(supplierId, payload) {
-  const response = await apiRequest(`${SUPPLIERS_PATH}/${supplierId}`, {
-    method: "PUT",
-    body: JSON.stringify(payload),
-  });
+  const response = await apiRequest(`${SUPPLIERS_PATH}/${supplierId}`, supplierWriteOptions("PUT", payload));
   return response.data;
 }
 
