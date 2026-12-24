@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Button,
   Empty,
@@ -10,6 +10,8 @@ import { useDemo } from "../../../contexts/DemoStateContext";
 import { money } from "../../../utils";
 import { ReceiptModal } from "./ReceiptModal";
 
+const CREDIT_API_BASE = "http://localhost:5000/api/v1/employee-credit";
+
 export function PosSalesPage() {
   const { state, setState, location, notify } = useDemo();
   const products = state.items.filter(
@@ -20,14 +22,65 @@ export function PosSalesPage() {
   const [search, setSearch] = useState("");
   const [payment, setPayment] = useState("Cash");
   const [employeeId, setEmployeeId] = useState("");
+  const [apiEmployee, setApiEmployee] = useState(null);
   const [receipt, setReceipt] = useState(null);
 
   const eligibleCredit =
     location === "Araliya Factory Canteen" && state.features[location]?.["Employee Credit"];
-  const employee = state.employees.find(
-    (e) => e.id.toLowerCase() === employeeId.toLowerCase()
-  );
+
+  useEffect(() => {
+    if (payment !== "Employee Credit" || !employeeId.trim()) {
+      setApiEmployee(null);
+      return;
+    }
+
+    let cancelled = false;
+    fetch(`${CREDIT_API_BASE}/employees/${encodeURIComponent(employeeId.trim())}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success && data.employee) {
+          setApiEmployee({
+            id: data.employee.employee_id,
+            name: data.employee.employee_name,
+            position: data.employee.position,
+            active: Boolean(data.employee.active),
+            eligible: Boolean(data.employee.eligible),
+            optIn: Boolean(data.employee.opt_in),
+            balance: Number(data.employee.available_credit ?? 0),
+          });
+        } else {
+          setApiEmployee(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setApiEmployee(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [employeeId, payment]);
+
+  const employee =
+    payment === "Employee Credit"
+      ? apiEmployee
+      : state.employees.find(
+          (e) => e.id.toLowerCase() === employeeId.toLowerCase()
+        );
   const total = cart.reduce((a, i) => a + i.price * i.qty, 0);
+
+  const isInsufficient = Boolean(employee && total > employee.balance);
+  const remainingAfterSale = employee ? employee.balance - total : 0;
+  const shortfallAmount = employee ? Math.max(0, total - employee.balance) : 0;
+
+  const getEmployeeStatusLabel = (emp) => {
+    if (!emp) return "";
+    if (!emp.active) return "Inactive";
+    if (!emp.eligible) return "Not eligible";
+    if (emp.balance <= 0) return "Limit reached";
+    return "Eligible · Active";
+  };
 
   const locationPrice = (x) =>
     x.price +
@@ -49,7 +102,7 @@ export function PosSalesPage() {
     );
   };
 
-  const complete = () => {
+  const complete = async () => {
     if (!cart.length) return notify("Add at least one product to the cart");
     if (payment === "Employee Credit" && (!employee || !employee.eligible || !employee.active))
       return notify("Enter an active, eligible employee ID");
@@ -58,6 +111,31 @@ export function PosSalesPage() {
     for (const i of cart)
       if (i.tracked && (state.inventory[location]?.[i.name] || 0) < i.qty)
         return notify(`Insufficient tracked stock for ${i.name}`);
+
+    let balance = employee ? employee.balance - total : 0;
+    let emailQueued = Boolean(employee?.optIn);
+
+    if (payment === "Employee Credit" && employee) {
+      try {
+        const res = await fetch(`${CREDIT_API_BASE}/pos-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            employee_id: employee.id,
+            amount: total,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.success) {
+          return notify(data?.error || "Employee credit checkout failed");
+        }
+        balance = Number(data.available_credit ?? balance);
+        emailQueued = Boolean(data.email_queued ?? emailQueued);
+        setApiEmployee((prev) => (prev ? { ...prev, balance } : prev));
+      } catch {
+        return notify("Backend server error during employee credit checkout");
+      }
+    }
 
     const id = `SAL-2026-${String(state.sales.length + 1).padStart(4, "0")}`;
     const sale = {
@@ -69,6 +147,7 @@ export function PosSalesPage() {
       total,
       payment,
       employeeId: payment === "Employee Credit" ? employee?.id : undefined,
+      emailQueued: payment === "Employee Credit" ? emailQueued : false,
       status: "Completed",
     };
 
@@ -83,7 +162,6 @@ export function PosSalesPage() {
         inventory: { ...s.inventory, [location]: nextInv },
       };
       if (payment === "Employee Credit" && employee) {
-        const balance = employee.balance - total;
         next.employees = s.employees.map((e) =>
           e.id === employee.id ? { ...e, balance } : e
         );
@@ -107,7 +185,7 @@ export function PosSalesPage() {
     setReceipt(sale);
     setCart([]);
     notify(
-      payment === "Employee Credit" && employee?.optIn
+      payment === "Employee Credit" && emailQueued
         ? "Sale completed; purchase email event queued"
         : "Sale completed and stock updated"
     );
@@ -261,6 +339,11 @@ export function PosSalesPage() {
                     placeholder="e.g. EMP-1042"
                   />
                 </Field>
+                {employeeId.trim() !== "" && !employee && (
+                  <small className="terminal-note" style={{ color: "#b91c1c" }}>
+                    Employee not found
+                  </small>
+                )}
                 {employee && (
                   <div className="employee-result">
                     <span>
@@ -270,14 +353,60 @@ export function PosSalesPage() {
                         .join("")
                         .slice(0, 2)}
                     </span>
-                    <div>
-                      <b>{employee.name}</b>
-                      <small>
-                        {employee.position} · {employee.eligible ? "Eligible" : "Not eligible"}
+                    <div style={{ flex: 1 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                        <b>{employee.name}</b>
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            fontWeight: 700,
+                            padding: "2px 7px",
+                            borderRadius: "999px",
+                            background:
+                              employee.active && employee.eligible && employee.balance > 0
+                                ? "#dcfce7"
+                                : "#fee2e2",
+                            color:
+                              employee.active && employee.eligible && employee.balance > 0
+                                ? "#166534"
+                                : "#b91c1c",
+                          }}
+                        >
+                          {getEmployeeStatusLabel(employee)}
+                        </span>
+                      </div>
+                      <small style={{ display: "block", marginTop: "2px" }}>
+                        {employee.id}
+                        {employee.position ? ` · ${employee.position}` : ""}
+                      </small>
+                      <small style={{ display: "block", marginTop: "4px" }}>
+                        Available: <b>{money(employee.balance)}</b>
+                        {total > 0 && (
+                          isInsufficient ? (
+                            <span style={{ color: "#b91c1c", fontWeight: 700, marginLeft: "8px" }}>
+                              · Short by {money(shortfallAmount)}
+                            </span>
+                          ) : (
+                            <span style={{ color: "#166534", fontWeight: 600, marginLeft: "8px" }}>
+                              · Remaining after sale: {money(remainingAfterSale)}
+                            </span>
+                          )
+                        )}
+                      </small>
+                      <small style={{ display: "block", marginTop: "3px", opacity: 0.85 }}>
+                        {employee.optIn
+                          ? "Purchase email notification: On (sent after sale)"
+                          : "Purchase email notification: Off"}
                       </small>
                     </div>
-                    <strong>{money(employee.balance)}</strong>
                   </div>
+                )}
+                {receipt && receipt.payment === "Employee Credit" && receipt.employeeId && (
+                  <small className="terminal-note" style={{ display: "block", marginTop: "6px", color: "#166534" }}>
+                    {receipt.emailQueued
+                      ? `Receipt recorded for ${receipt.employeeId} · Purchase email queued.`
+                      : `Receipt recorded for ${receipt.employeeId} · No purchase email.`}
+                  </small>
                 )}
               </div>
             )}
