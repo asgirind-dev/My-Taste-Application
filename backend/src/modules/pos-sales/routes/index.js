@@ -1,7 +1,7 @@
 import { Router } from "express";
-import posRoutes from "./pos.routes.js";
-import shiftRoutes from "./shift.routes.js";
-import overviewRoutes from "./overview.routes.js";
+import posRoutes from "./posroutes.js";
+import shiftRoutes from "./shiftroutes.js";
+import overviewRoutes from "./overviewroutes.js";
 
 const router = Router();
 
