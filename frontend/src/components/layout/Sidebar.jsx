@@ -35,8 +35,10 @@ export function Sidebar({ collapsed, setCollapsed, mobileNav, setMobileNav }) {
             key={item}
             className={activeRoute === item ? "active" : ""}
             title={navMeta[item].label}
-            onClick={() => {
-              navigate(routeToPath[item]);
+           onClick={() => {
+              const targetPath = routeToPath[item];
+              if (!targetPath) return;
+              navigate(targetPath);
               setMobileNav(false);
             }}
           >

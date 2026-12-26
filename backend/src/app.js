@@ -1,8 +1,10 @@
+
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import pool from "./config/db.js";
 import apiRoutes from "./routes/index.js";
+import authRoutes from "./modules/administration/routes/authRoutes.js";
 
 const app = express();
 
@@ -67,6 +69,20 @@ app.use((req, res) => {
   res.status(404).json({
     success: false,
     message: "API endpoint not found",
+  });
+});
+
+// Global Error Handling Middleware
+app.use((err, req, res, next) => {
+  console.error("API Error:", err);
+
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  return res.status(500).json({
+    success: false,
+    message: "Internal server error.",
   });
 });
 

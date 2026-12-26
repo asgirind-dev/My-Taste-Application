@@ -1,78 +1,93 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Badge,
   Button,
   Card,
-  Field,
   Icon,
-  Modal,
-  ModalActions,
   PageHeader,
   Search,
 } from "../../../components/common";
-import { FormInput } from "../../../components/forms";
 import { useDemo } from "../../../contexts/DemoStateContext";
-import { money } from "../../../utils";
+import {
+  getSuppliers,
+  setSupplierStatus,
+} from "../services/supplierService";
+import { ItemMaster } from "../components/ItemMaster.jsx";
+import { SupplierForm } from "../components/SupplierForm.jsx";
+import { SupplierItemsDetails, SupplierItemsSummary } from "../components/SupplierItemsSummary.jsx";
+import { useItemList } from "../hooks/useItemList.js";
+import { formatContactNumber } from "../utils/formatContactNumber.js";
+import { filterSuppliers } from "../utils/supplierFilters.js";
 
 export function ProcurementInventoryPage() {
-  const { state, setState, notify } = useDemo();
+  const { notify } = useDemo();
+
   const [tab, setTab] = useState("suppliers");
   const [search, setSearch] = useState("");
-  const [modal, setModal] = useState(false);
-  const [form, setForm] = useState({});
+  const [statusFilter, setStatusFilter] = useState("all");
+  const itemList = useItemList();
+  const [itemDialog, setItemDialog] = useState(null);
+  const [itemFilters, setItemFilters] = useState({ type: "all", status: "all" });
 
-  const save = () => {
-    if (tab === "suppliers") {
-      if (!form.name || !form.contact)
-        return notify("Supplier name and contact person are required");
-      setState((s) => ({
-        ...s,
-        suppliers: [
-          ...s.suppliers,
-          {
-            id: `SUP-${String(s.suppliers.length + 1).padStart(3, "0")}`,
-            name: form.name,
-            contact: form.contact,
-            phone: form.phone || "",
-            email: form.email || "",
-            active: true,
-            balance: 0,
-          },
-        ],
-      }));
-    } else {
-      if (!form.code || !form.name) return notify("Item code and name are required");
-      if (state.items.some((i) => i.code.toLowerCase() === form.code.toLowerCase()))
-        return notify("That item code already exists");
-      setState((s) => ({
-        ...s,
-        items: [
-          ...s.items,
-          {
-            code: form.code,
-            name: form.name,
-            category: form.category || "General",
-            type: form.type || "Raw material",
-            unit: form.unit || "pcs",
-            threshold: Number(form.threshold) || 0,
-            tracked: true,
-            active: true,
-            price: 0,
-          },
-        ],
-      }));
+  const [supplierDialog, setSupplierDialog] = useState(null);
+
+  // Suppliers state
+  const [suppliers, setSuppliers] = useState([]);
+  const [loadingSuppliers, setLoadingSuppliers] = useState(true);
+  const [supplierError, setSupplierError] = useState("");
+
+  // Load data from backend
+  const loadSuppliers = async () => {
+    setLoadingSuppliers(true);
+    setSupplierError("");
+    try {
+      const records = await getSuppliers();
+      setSuppliers(records);
+    } catch (error) {
+      setSupplierError(error.message || "Unable to load suppliers.");
+    } finally {
+      setLoadingSuppliers(false);
     }
-    setModal(false);
-    setForm({});
-    notify(`${tab === "suppliers" ? "Supplier" : "Item"} created successfully`);
   };
 
-  const suppliers = state.suppliers.filter((s) =>
-    `${s.name} ${s.contact}`.toLowerCase().includes(search.toLowerCase())
-  );
-  const items = state.items.filter((i) =>
-    `${i.code} ${i.name}`.toLowerCase().includes(search.toLowerCase())
-  );
+  useEffect(() => {
+    let current = true;
+    getSuppliers().then(
+      (records) => { if (current) setSuppliers(records); },
+      (error) => { if (current) setSupplierError(error.message || "Unable to load suppliers."); },
+    ).finally(() => { if (current) setLoadingSuppliers(false); });
+    return () => { current = false; };
+  }, []);
+
+  function supplierSaved(message) {
+    setSupplierDialog(null);
+    notify(message);
+    loadSuppliers();
+  }
+
+  function closeSupplierDialog() {
+    const trigger = supplierDialog?.trigger;
+    setSupplierDialog(null);
+    if (trigger) requestAnimationFrame(() => trigger.focus());
+  }
+
+  const toggleSupplierStatus = async (supplier) => {
+    const nextStatus = !supplier.is_active;
+    try {
+      const updated = await setSupplierStatus(supplier.supplier_id, nextStatus);
+      setSuppliers((current) =>
+        current.map((item) =>
+          item.supplier_id === supplier.supplier_id ? { ...item, ...updated } : item
+        )
+      );
+      notify(`Supplier ${nextStatus ? "activated" : "deactivated"} successfully.`);
+    } catch (error) {
+      notify(error.message || "Unable to update supplier status.");
+    }
+  };
+
+  const filteredSuppliers = useMemo(() => filterSuppliers(suppliers, search, statusFilter), [suppliers, search, statusFilter]);
+  const activeCount = suppliers.filter((s) => s.is_active).length;
 
   return (
     <>
@@ -81,144 +96,169 @@ export function ProcurementInventoryPage() {
         title="Suppliers & item master"
         description="Maintain approved suppliers and the products used across MY TASTE."
         actions={
-          <Button onClick={() => setModal(true)}>
-            <Icon name="plus" /> Add {tab === "suppliers" ? "supplier" : "item"}
+          <Button onClick={tab === "suppliers" ? () => setSupplierDialog({}) : () => setItemDialog({ mode: "create" })}
+            disabled={tab === "items" && (itemList.loading || Boolean(itemList.error))}>
+            <Icon name="plus" />
+            Add {tab === "suppliers" ? "supplier" : "item"}
           </Button>
         }
       />
+
+      {/* Tabs */}
       <div className="tabs">
         <button
           className={tab === "suppliers" ? "active" : ""}
-          onClick={() => setTab("suppliers")}
+          onClick={() => {
+            if (tab !== "suppliers") loadSuppliers();
+            setTab("suppliers");
+            setSearch("");
+          }}
         >
-          Suppliers <span>{state.suppliers.length}</span>
+          Suppliers <span>{suppliers.length}</span>
         </button>
-        <button className={tab === "items" ? "active" : ""} onClick={() => setTab("items")}>
-          Item master <span>{state.items.length}</span>
+
+        <button
+          className={tab === "items" ? "active" : ""}
+          onClick={() => { setTab("items"); setSearch(""); }}
+        >
+          Item master <span>{itemList.items.length}</span>
         </button>
       </div>
-      <Card>
-        <div className="table-tools">
-          <Search value={search} onChange={setSearch} placeholder={`Search ${tab}…`} />
-          <select>
-            <option>All statuses</option>
-            <option>Active</option>
-            <option>Inactive</option>
-          </select>
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                {tab === "suppliers" ? (
-                  <>
-                    <th>Supplier</th>
-                    <th>Contact</th>
-                    <th>Phone</th>
-                    <th>Status</th>
-                    <th>Outstanding</th>
-                    <th />
-                  </>
-                ) : (
-                  <>
-                    <th>Item</th>
-                    <th>Category</th>
-                    <th>Type</th>
-                    <th>Unit</th>
-                    <th>Threshold</th>
-                    <th>Status</th>
-                  </>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {tab === "suppliers"
-                ? suppliers.map((s) => (
-                    <tr key={s.id}>
-                      <td>
-                        <b>{s.name}</b>
-                        <small>{s.id}</small>
-                      </td>
-                      <td>
-                        {s.contact}
-                        <small>{s.email}</small>
-                      </td>
-                      <td>{s.phone}</td>
-                      <td>
-                        <Badge>{s.active ? "Active" : "Inactive"}</Badge>
-                      </td>
-                      <td>{money(s.balance)}</td>
-                      <td>
-                        <button
-                          className="table-action"
-                          onClick={() => {
-                            setState((x) => ({
-                              ...x,
-                              suppliers: x.suppliers.map((a) =>
-                                a.id === s.id ? { ...a, active: !a.active } : a
-                              ),
-                            }));
-                            notify(`Supplier ${s.active ? "deactivated" : "activated"}`);
-                          }}
-                        >
-                          {s.active ? "Deactivate" : "Activate"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                : items.map((i) => (
-                    <tr key={i.code}>
-                      <td>
-                        <b>{i.name}</b>
-                        <small>{i.code}</small>
-                      </td>
-                      <td>{i.category}</td>
-                      <td>{i.type}</td>
-                      <td>{i.unit}</td>
-                      <td>{i.threshold}</td>
-                      <td>
-                        <Badge>{i.active ? "Active" : "Inactive"}</Badge>
-                      </td>
-                    </tr>
-                  ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      {modal && (
-        <Modal
-          title={`Add ${tab === "suppliers" ? "supplier" : "item"}`}
-          description="Fields marked with an asterisk are required."
-          onClose={() => setModal(false)}
-        >
-          <div className="form-grid">
-            {tab === "suppliers" ? (
-              <>
-                <FormInput label="Business name" name="name" form={form} setForm={setForm} />
-                <FormInput label="Contact person" name="contact" form={form} setForm={setForm} />
-                <FormInput label="Phone" name="phone" form={form} setForm={setForm} />
-                <FormInput label="Email" name="email" form={form} setForm={setForm} />
-              </>
-            ) : (
-              <>
-                <FormInput label="Item code" name="code" form={form} setForm={setForm} />
-                <FormInput label="Item name" name="name" form={form} setForm={setForm} />
-                <FormInput label="Category" name="category" form={form} setForm={setForm} />
-                <Field label="Item type">
-                  <select onChange={(e) => setForm({ ...form, type: e.target.value })}>
-                    <option>Raw material</option>
-                    <option>Bakery product</option>
-                    <option>Prepared meal</option>
-                    <option>Beverage</option>
-                  </select>
-                </Field>
-                <FormInput label="Unit" name="unit" form={form} setForm={setForm} />
-                <FormInput label="Minimum threshold" name="threshold" form={form} setForm={setForm} />
-              </>
-            )}
+
+      {/* Supplier Management */}
+      {tab === "suppliers" ? (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 mb-4">
+            <Card>
+              <div className="p-4">
+                <p className="text-sm text-gray-500">Total suppliers</p>
+                <strong className="text-2xl">{suppliers.length}</strong>
+              </div>
+            </Card>
+            <Card>
+              <div className="p-4">
+                <p className="text-sm text-gray-500">Active suppliers</p>
+                <strong className="text-2xl">{activeCount}</strong>
+              </div>
+            </Card>
+            <Card>
+              <div className="p-4">
+                <p className="text-sm text-gray-500">Inactive suppliers</p>
+                <strong className="text-2xl">{suppliers.length - activeCount}</strong>
+              </div>
+            </Card>
           </div>
-          <ModalActions close={() => setModal(false)} submit={save} label="Create record" />
-        </Modal>
+
+          <Card>
+            <div className="table-tools">
+              <Search
+                value={search}
+                onChange={setSearch}
+                placeholder="Search suppliers by name, phone, email…"
+              />
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                aria-label="Filter suppliers by status"
+              >
+                <option value="all">All statuses</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+              <Button variant="secondary" onClick={loadSuppliers} disabled={loadingSuppliers}>
+                <Icon name="refresh-cw" />
+                Refresh
+              </Button>
+            </div>
+
+            {supplierError && (
+              <div className="m-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                <p>{supplierError}</p>
+                <Button className="mt-2" variant="secondary" onClick={loadSuppliers}>
+                  Try again
+                </Button>
+              </div>
+            )}
+
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Supplier</th>
+                    <th>Contact number</th>
+                    <th>Email</th>
+                    <th>Address</th>
+                    <th>Status</th>
+                    <th>Supplied Items</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loadingSuppliers ? (
+                    <tr><td colSpan="7" className="py-10 text-center text-gray-500">Loading…</td></tr>
+                  ) : filteredSuppliers.length ? (
+                    filteredSuppliers.map((supplier) => (
+                      <tr key={supplier.supplier_id}>
+                        <td>
+                          <b>{supplier.supplier_name}</b>
+                          <small>SUP-{String(supplier.supplier_id).padStart(3, "0")}</small>
+                        </td>
+                        <td className="whitespace-nowrap">{formatContactNumber(supplier.contact_number) || "—"}</td>
+                        <td>{supplier.email || "—"}</td>
+                        <td>{supplier.address || "—"}</td>
+                        <td><Badge>{supplier.is_active ? "Active" : "Inactive"}</Badge></td>
+                        <td>
+                          <SupplierItemsSummary supplier={supplier} onOpen={(event) =>
+                            setSupplierDialog({ mode: "details", supplier, trigger: event.currentTarget })} />
+                        </td>
+                        <td>
+                          <details onClick={(event) => {
+                            if (event.target.closest("button")) event.currentTarget.open = false;
+                          }}>
+                            <summary className="table-action cursor-pointer">Actions</summary>
+                            <div className="mt-2 flex flex-col items-start gap-2 whitespace-nowrap">
+                              <button className="table-action" onClick={() => setSupplierDialog({ supplier })}>Edit</button>
+                              <button className="table-action" onClick={() => setSupplierDialog({ mode: "manage", supplier })}>Manage Supplied Items</button>
+                              <button className="table-action" onClick={() => toggleSupplierStatus(supplier)}>
+                                {supplier.is_active ? "Deactivate" : "Activate"}
+                              </button>
+                            </div>
+                          </details>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr><td colSpan="7" className="py-10 text-center text-gray-500">No suppliers found.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </>
+      ) : (
+        <ItemMaster
+          itemList={itemList}
+          dialog={itemDialog}
+          setDialog={setItemDialog}
+          search={search}
+          setSearch={setSearch}
+          filters={itemFilters}
+          setFilters={setItemFilters}
+          notify={notify}
+        />
+      )}
+
+      {supplierDialog?.mode === "details" && tab === "suppliers" && (
+        <SupplierItemsDetails supplier={supplierDialog.supplier} onClose={closeSupplierDialog} />
+      )}
+      {supplierDialog && supplierDialog.mode !== "details" && tab === "suppliers" && (
+        <SupplierForm
+          key={`${supplierDialog.mode ?? "edit"}-${supplierDialog.supplier?.supplier_id ?? "new"}`}
+          supplier={supplierDialog.supplier}
+          manageItems={supplierDialog.mode === "manage"}
+          onClose={closeSupplierDialog}
+          onSaved={supplierSaved}
+        />
       )}
     </>
   );

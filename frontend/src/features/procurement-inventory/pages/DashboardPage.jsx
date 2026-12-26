@@ -8,9 +8,13 @@ import {
 import { InventoryTable, QuickActions } from "../../../components/tables";
 import { useDemo } from "../../../contexts/DemoStateContext";
 import { money } from "../../../utils";
+import { usePurchaseResource } from "../hooks/usePurchaseResource.js";
+import { getPurchaseStats } from "../services/purchaseService.js";
 
 export function StockDashboardPage() {
-  const { state, navigate } = useDemo();
+  const { state, navigate, role } = useDemo();
+  const canOpenPurchasing = ["PROCUREMENT_OFFICER", "Stock Keeper"].includes(role);
+  const purchases = usePurchaseResource(canOpenPurchasing ? getPurchaseStats : null);
   const inv = state.inventory["Central Warehouse"];
   const lows = state.items.filter(
     (i) => i.type === "Raw material" && (inv[i.name] || 0) <= i.threshold
@@ -33,16 +37,16 @@ export function StockDashboardPage() {
           icon="bell"
         />
         <StatCard
-          label="Pending purchases"
-          value={state.purchases.filter((x) => x.status !== "Received").length}
-          detail="Open orders"
+          label="Pending deliveries"
+          value={purchases.data?.pending_deliveries ?? "—"}
+          detail={purchases.error ? "Purchase statistics unavailable" : "Ordered purchases"}
           icon="cart"
           tone="blue"
         />
         <StatCard
-          label="Awaiting receipts"
-          value={state.purchases.filter((x) => x.status === "Awaiting receipt").length}
-          detail="Physical check due"
+          label="Partially received"
+          value={purchases.data?.partially_received ?? "—"}
+          detail="Orders with deliveries outstanding"
           icon="truck"
         />
         <StatCard
@@ -67,8 +71,7 @@ export function StockDashboardPage() {
         actions={[
           ["Add supplier", "/suppliers"],
           ["Add item", "/suppliers"],
-          ["Create purchase", "/purchases"],
-          ["Receive goods", "/purchases"],
+          ...(canOpenPurchasing ? [["Open purchasing", "/purchases"]] : []),
           ["Record payment", "/invoices"],
           ["Adjust stock", "/reports"],
         ]}
