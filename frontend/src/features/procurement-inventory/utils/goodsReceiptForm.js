@@ -1,4 +1,5 @@
 import { hundredths, decimal, inspect } from "../../../../../shared/goodsReceiving.mjs";
+import { formatQuantity } from "./quantityFormatter.js";
 
 export function summarize(order, entries) {
   const lines = order.items.map((item) => {
@@ -23,7 +24,7 @@ export function summarize(order, entries) {
 }
 
 export function display(value) {
-  return value >= 0 && Number.isFinite(value) ? decimal(value) : "—";
+  return value >= 0 && Number.isFinite(value) ? formatQuantity(decimal(value)) : "—";
 }
 
 export function receiveAll(order) {

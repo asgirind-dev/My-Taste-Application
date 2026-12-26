@@ -1,6 +1,7 @@
 import { ReceiptHistory } from "./GoodsReceiptDetails.jsx";
 import { Badge, Button, Modal } from "../../../components/common";
 import { quotation, formatLkr, purchaseStatuses, purchaseTimestamp } from "../utils/purchaseForm.js";
+import { formatQuantity } from "../utils/quantityFormatter.js";
 
 export function PurchaseDetails({ purchase, close, edit, order, cancel, busy, error }) {
   const [status, tone] = purchaseStatuses[purchase.status] ?? [purchase.status, "gray"];
@@ -13,7 +14,7 @@ export function PurchaseDetails({ purchase, close, edit, order, cancel, busy, er
         <div><dt>Recorded by</dt><dd>{purchase.recorded_by_name}</dd></div>
         <div><dt>Created</dt><dd>{purchaseTimestamp.format(new Date(purchase.created_at))}</dd></div>
         <div><dt>Status</dt><dd><Badge tone={tone}>{status}</Badge></dd></div>
-        <div><dt>Delivery progress</dt><dd>{progress.completed_lines} of {progress.total_lines} lines fully received</dd></div>
+        <div><dt>Delivery progress</dt><dd>{formatQuantity(progress.completed_lines)} of {formatQuantity(progress.total_lines)} lines fully received</dd></div>
       </dl>
       {progress.inconsistent && <p role="status" className="mb-4 text-amber-800">
         {progress.total_lines === 0 ? "This historical purchase has no recorded item lines." : "The purchase status or receipt records disagree with the recorded delivery quantities."}
@@ -28,11 +29,11 @@ export function PurchaseDetails({ purchase, close, edit, order, cancel, busy, er
               <tr key={line.purchase_item_id}>
                 <td><b>{line.item_name}</b><small>{line.item_code}</small></td>
                 <td>{line.item_type.replaceAll("_", " ").toLowerCase()}</td><td>{line.unit}</td>
-                <td>{line.quantity}</td>
-                <td>{line.confirmed_received_quantity}
-                  {Number(line.unconfirmed_received_quantity) > 0 && <small>{line.unconfirmed_received_quantity} unconfirmed</small>}
+                <td>{formatQuantity(line.quantity)}</td>
+                <td>{formatQuantity(line.confirmed_received_quantity)}
+                  {Number(line.unconfirmed_received_quantity) > 0 && <small>{formatQuantity(line.unconfirmed_received_quantity)} unconfirmed</small>}
                 </td>
-                <td>{line.remaining_quantity}</td>
+                <td>{formatQuantity(line.remaining_quantity)}</td>
                 <td className="whitespace-nowrap">{quotation(line)}</td>
                 <td className="whitespace-nowrap">{formatLkr(line.line_total)}</td>
               </tr>
@@ -40,7 +41,7 @@ export function PurchaseDetails({ purchase, close, edit, order, cancel, busy, er
           </tbody>
         </table>
       </div>
-      <div className="total-bar"><span>{purchase.total_items} distinct items</span><b>{formatLkr(purchase.total_amount)}</b></div>
+      <div className="total-bar"><span>{formatQuantity(purchase.total_items)} distinct items</span><b>{formatLkr(purchase.total_amount)}</b></div>
       {["ORDERED", "PARTIALLY_RECEIVED", "RECEIVED"].includes(purchase.status) &&
         <ReceiptHistory purchaseId={purchase.purchase_id} />}
       {error && <p role="alert" className="mt-3 text-red-700">{error}</p>}

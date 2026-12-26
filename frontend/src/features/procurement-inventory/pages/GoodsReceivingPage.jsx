@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { Badge, Button, Card, Field, Modal, PageHeader } from "../../../components/common";
 import { useDemo } from "../../../contexts/DemoStateContext";
+import { formatQuantity } from "../utils/quantityFormatter.js";
 import { GoodsReceiptForm } from "../components/GoodsReceiptForm.jsx";
 import { GoodsReceiptDetails } from "../components/GoodsReceiptDetails.jsx";
 import { PurchaseDetails } from "../components/PurchaseDetails.jsx";
@@ -22,7 +23,7 @@ function OrderPicker({ select, close }) {
     {matches?.length === 0 && <p>No eligible orders found.</p>}
     {matches?.map((p) => <div className="my-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 p-4" key={p.purchase_id}>
       <div><b>{p.reference_no} · {p.supplier_name}</b><p>{p.purchase_date} · {p.warehouse_name}</p>
-        <small>{purchaseStatuses[p.status][0]} · {p.outstanding_lines} of {p.total_lines} lines outstanding</small></div>
+        <small>{purchaseStatuses[p.status][0]} · {formatQuantity(p.outstanding_lines)} of {formatQuantity(p.total_lines)} lines outstanding</small></div>
       <Button onClick={() => select(p.purchase_id)}>Inspect delivery</Button>
     </div>)}
   </Modal>;
@@ -81,7 +82,7 @@ export function GoodsReceivingPage() {
     {header}
     <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
       {Object.entries(cards).map(([key,label]) => <Card key={key}><div className="p-4">
-        <p className="text-sm text-gray-600">{label}</p><strong className="text-2xl">{stats.data?.[key] ?? "—"}</strong>
+        <p className="text-sm text-gray-600">{label}</p><strong className="text-2xl">{formatQuantity(stats.data?.[key])}</strong>
       </div></Card>)}
     </div>
     <Card title="Confirmed receipts">
@@ -107,14 +108,14 @@ export function GoodsReceivingPage() {
           <thead><tr><th>GRN</th><th>Purchase</th><th>Supplier</th><th>Received</th><th>Officer</th><th>Items</th><th>Rejections</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>{list.data.receipts.map((r) => <tr key={r.goods_receipt_id}>
             <td><b>{r.receipt_reference}</b></td><td>{r.reference_no}</td><td>{r.supplier_name}</td>
-            <td>{purchaseTimestamp.format(new Date(r.received_at))}</td><td>{r.received_by_name}</td><td>{r.item_count}</td>
+            <td>{purchaseTimestamp.format(new Date(r.received_at))}</td><td>{r.received_by_name}</td><td>{formatQuantity(r.item_count)}</td>
             <td>{r.has_rejections ? <Badge tone="orange">Yes</Badge> : "None"}</td><td><Badge tone="green">Confirmed</Badge></td>
             <td><button className="table-action" onClick={() => setDialog({ mode: "detail", id: r.goods_receipt_id })}>View receipt</button></td>
           </tr>)}</tbody>
         </table></div>
         {!list.data.receipts.length && <p className="p-4 text-center">No receipts found.</p>}
         {(page > 1 || last > 1) && <div className="flex flex-wrap items-center justify-end gap-3 p-4">
-          Page {page} of {last} · {list.data.total} receipts
+          Page {page} of {last} · {formatQuantity(list.data.total)} receipts
           <Button variant="secondary" disabled={page === 1} onClick={() => setPage(page-1)}>Previous</Button>
           <Button variant="secondary" disabled={page >= last} onClick={() => setPage(page+1)}>Next</Button>
         </div>}
