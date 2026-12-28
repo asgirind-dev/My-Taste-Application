@@ -1,13 +1,14 @@
 import { Button, Modal } from "../../../components/common";
 import { useSupplierItems } from "../hooks/useSupplierItems.js";
 import { pricingBasis, quotation } from "../utils/purchaseForm.js";
+import { formatQuantity } from "../utils/quantityFormatter.js";
 import { assignmentStatus, itemTypeLabel } from "../utils/supplierItemForm.js";
 
 export function SupplierItemsSummary({ supplier, onOpen }) {
   const summary = supplier.supplied_items_summary ?? { active_count: 0, available_count: 0, item_types: [] };
   const { active_count, available_count, item_types } = summary;
   const label = available_count
-    ? `${available_count} ${available_count === 1 ? "item" : "items"}`
+    ? `${formatQuantity(available_count)} ${available_count === 1 ? "item" : "items"}`
     : active_count ? "Unavailable" : "Not assigned";
   return (
     <>
@@ -15,7 +16,7 @@ export function SupplierItemsSummary({ supplier, onOpen }) {
         aria-label={`${label}. View supplied items for ${supplier.supplier_name}`}
         onClick={onOpen}>{label}</button>
       {item_types.length > 0 && <small>{item_types.map(itemTypeLabel).sort().join(", ")}</small>}
-      {available_count > 0 && active_count > available_count && <small>{active_count - available_count} unavailable</small>}
+      {available_count > 0 && active_count > available_count && <small>{formatQuantity(active_count - available_count)} unavailable</small>}
     </>
   );
 }

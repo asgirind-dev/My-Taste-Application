@@ -3,6 +3,7 @@ import { Badge, Button, Modal } from "../../../components/common";
 import { usePurchaseResource } from "../hooks/usePurchaseResource.js";
 import { receiptRequest } from "../services/goodsReceiptService.js";
 import { purchaseTimestamp } from "../utils/purchaseForm.js";
+import { formatQuantity } from "../utils/quantityFormatter.js";
 import { reasons } from "../../../../../shared/goodsReceiving.mjs";
 
 function Receipt({ receipt }) {
@@ -15,7 +16,9 @@ function Receipt({ receipt }) {
       <thead><tr><th>Item</th><th>Delivered</th><th>Accepted</th><th>Rejected</th><th>Reason and note</th></tr></thead>
       <tbody>{receipt.items?.map((line) => <tr key={line.purchase_item_id}>
         <td><b>{line.item_name}</b><small>{line.item_code} · {line.unit}</small></td>
-        <td>{line.delivered_quantity}</td><td>{line.accepted_quantity}</td><td>{line.rejected_quantity}</td>
+        <td>{formatQuantity(line.delivered_quantity)}</td>
+        <td>{formatQuantity(line.accepted_quantity)}</td>
+        <td>{formatQuantity(line.rejected_quantity)}</td>
         <td className="max-w-xs break-words">{reasons[line.rejection_reason] ?? "—"}<small>{line.rejection_note}</small></td>
       </tr>)}</tbody>
     </table></div>

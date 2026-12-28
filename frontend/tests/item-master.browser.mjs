@@ -66,9 +66,9 @@ function testBrowser() {
     revisions.set(id, (revisions.get(id) ?? 0) + 1);
   }
   const duplicateMessage = "A supplier with this name and contact number or email already exists.";
-  const warehouse = { location_id: 42, location_name: "Central Warehouse" };
+  const warehouse = { location_id: 42, location_name: "Central Warehouse", location_code: "WH-01" };
   const user = { user_id: 8, username: "browser-fixture", full_name: "Fixture Recorder" };
-  const assignments = [{ ...warehouse, role_name: "PROCUREMENT_OFFICER" }];
+  const assignments = [{ ...warehouse, role_name: "PROCUREMENT_OFFICER", enabled_features: ["PROCUREMENT_GRN"] }];
   const session = { success: true, token: "test-session", user, assignments, default_dashboard_route: "/dashboard/procurement" };
   const purchaseRecords = [{
     ...warehouse, purchase_id: 1, reference_no: "PO-2026-000001", supplier_id: 1,
@@ -173,11 +173,71 @@ function testBrowser() {
     await new Promise((resolve) => setTimeout(resolve, 80));
     return success({ receipts: confirmed ? [confirmed] : [], limit: 20, total: confirmed ? 1 : 0 });
   }
+  const balances = [
+    ["Fixture bakery balance", "2.00", "pcs", null, "IN_STOCK", "NOT_APPLICABLE"],
+    ["Fixture meal balance", "1.00", "pcs", null, "IN_STOCK", "NOT_APPLICABLE"],
+    ["Rice flour", "0.00", "kg", "25.00", "OUT_OF_STOCK"],
+    ["Granulated sugar", "12.50", "kg", "12.50", "LOW_STOCK"],
+    ["Whole milk", "8.25", "L", "10.00", "LOW_STOCK"],
+    ["Recycled paper packaging rolls", "5120.50", "pcs", null, "IN_STOCK", "NOT_CONFIGURED"],
+    ["Sunflower oil", "9.00", "L", "0.00", "IN_STOCK"],
+  ].map(([item_name, quantity_on_hand, unit, minimum_quantity, stock_status, threshold_state = "CONFIGURED"], i) => ({
+    item_id: i + 1, item_code: "WH-" + (i + 1), item_name, quantity_on_hand, unit, minimum_quantity,
+    stock_status, threshold_state, is_active: i !== 6, shortfall: i === 3 ? "0.00" : i === 4 ? "1.75" : null,
+  }));
+  const overview = {
+    warehouse, retrieved_at: new Date().toISOString(), items: balances, alerts: balances.slice(2, 5),
+    warnings: [balances[5]], stats: { inventory_items: 7, in_stock: 4, low_stock: 2, out_of_stock: 1,
+      missing_records: 2, threshold_warnings: 1, stock_alerts: 3 },
+  };
+  let inventoryResponse = () => Response.json({ success: true, data: overview });
+  const queries = [];
+  let overviewCalls = 0;
+  let detailsFailure = true;
+  let stale;
+  let noBalances = false;
+  let shrunk = false;
+  const stock = balances.map((row) => ({ ...row, unit_abbreviation: row.unit, has_stock_balance: true,
+    category_name: "Test category", item_type: "RAW_MATERIAL", unit_name: "Litres", difference_from_minimum: "-1.75" }));
+  const missing = { ...stock[0], item_id: 8, item_code: "WH-8", item_name: "Missing balance",
+    quantity_on_hand: null, stock_status: "NO_BALANCE_RECORDED", has_stock_balance: false };
+  function browse(address, signal) {
+    const base = { warehouse, retrieved_at: overview.retrieved_at };
+    const reply = (data) => Response.json({ success: true, data: { ...base, ...data } });
+    if (address.pathname.endsWith("/options")) return reply({ categories: [{ category_id: 1, category_name: "Test category" }] });
+    if (!address.pathname.endsWith("/items")) {
+      if (detailsFailure) {
+        detailsFailure = false;
+        return new Promise(resolve => setTimeout(() => resolve(Response.json({}, { status: 503 })), 100));
+      }
+      return reply({ item: [...stock, missing].find(i => address.pathname.endsWith("/" + i.item_id)) });
+    }
+    const q = Object.fromEntries(address.searchParams);
+    queries.push(q);
+    const page = Number(q.page);
+    const limit = Number(q.limit);
+    let items = noBalances ? [] : q.stock_status === "NO_BALANCE_RECORDED" ? [missing] : stock;
+    if (q.search) items = items.filter(i => i.item_name.toLowerCase().includes(q.search.toLowerCase()));
+    const total = q.sort === "stock_priority" && !noBalances && !shrunk ? 11 : items.length;
+    if (total === 11) items = [...items, ...[11,12,13,14].map(item_id => ({ ...stock[0], item_id, item_name: "Extra " + item_id }))];
+    const response = reply({ items: items.slice((page - 1) * limit, page * limit),
+      pagination: { page, limit, total, total_pages: Math.ceil(total / limit), has_previous: page > 1, has_next: page * limit < total } });
+    if (q.search === "Rice") return new Promise(resolve => { stale = { signal, finish: () => resolve(response) }; });
+    return response;
+  }
+  let purchaseStatsCalls = 0;
   window.fetch = async (url, options) => {
     const address = new URL(url, location.href);
     const path = address.pathname.split("/").filter(Boolean);
     if (path.includes("auth")) return Response.json(session);
     const collection = path.at(path.indexOf("procurement-inventory") + 1);
+    if (collection === "inventory") {
+      assert(options.headers.Authorization === "Bearer test-session", "Inventory request");
+      if (path.at(-1) !== "overview") return browse(address, options.signal);
+      overviewCalls++;
+      return inventoryResponse();
+    }
+    if (collection === "purchases" && path.at(-1) === "stats") purchaseStatsCalls++;
     if (collection === "goods-receipts") return receiving(path.slice(path.indexOf(collection) + 1), options);
     const id = Number(path[path.indexOf(collection) + 1]);
     let data;
@@ -500,6 +560,13 @@ function testBrowser() {
     assert(amount().value.includes("1,250.00"), "Incorrect initial line total");
     await click("Override Quotation", card);
     assert(!price().readOnly && !basis().readOnly && amount().readOnly, "Editing did not unlock only quotation fields");
+    assert(basis().value === "100.00", "Override lost original decimal text");
+    for (const raw of ["", "5000.", "5000.50"]) {
+      change(basis(), raw);
+      assert(basis().value === raw, "Reformatted editable quantity");
+    }
+    assert(field("Actual Purchase Price (LKR) for 5,000.5 g"), "Missing grouped pricing quantity");
+    change(basis(), "100.00");
     change(price(), "230");
     assert(field("Line Total (Preview)").value.includes("1,150.00") && includes(summary(), "1,250.00"), "Preview leaked into applied total");
     assert(includes(card, "250.00 / 100 g") && includes(dialog(), "Apply or cancel all quotation changes"), "Missing edit guidance");
@@ -521,7 +588,7 @@ function testBrowser() {
     change(basis(), "20");
     assert(field("Actual Purchase Price (LKR) for 20 g"), "Temporary basis missing from label");
     await click("Cancel", card);
-    assert(order().value === "100" && basis().value === "100.00", "Cancel changed the order quantity");
+    assert(order().value === "100" && basis().value === "100", "Cancel changed the order quantity");
     await click("Override Quotation", card);
     for (const value of ["0", "-1", "1.001", "1e2"]) {
       change(basis(), value);
@@ -538,7 +605,7 @@ function testBrowser() {
     await click("Override Quotation", card);
     change(price(), "42");
     await click("Use Registered Price", card);
-    assert(locked() && price().value === "250.00" && basis().value === "100.00", "Reset retained temporary terms");
+    assert(locked() && price().value === "250.00" && basis().value === "100", "Reset retained temporary terms");
     assert(!purchaseWrites.length, "Local override wrote to API");
     itemButton("Remove Chilli Flakes").click();
     await wait(() => !itemButton("Chilli Flakes"), "Removed quotation");
@@ -621,7 +688,7 @@ function testBrowser() {
     await wait(() => option("Specific item", "Fixture flour"), "Second supplier's flour");
     change(field("Specific item"), "1");
     await click("Add item", dialog());
-    assert(field("Actual Purchase Price").value === "0.00" && field("Pricing Quantity").value === "100.00", "Explicit zero or supplier switch failed");
+    assert(field("Actual Purchase Price").value === "0.00" && field("Pricing Quantity").value === "100", "Explicit zero or supplier switch failed");
     assert(field("Actual Purchase Price").readOnly, "Supplier switch leaked editing state");
     await click("Override Quotation", dialog());
     change(field("Actual Purchase Price"), "1");
@@ -641,7 +708,7 @@ function testBrowser() {
     await click("Apply Quotation", dialog());
     await wait(() => includes(dialog(), "differs from"), "Price difference");
     await click("Use Registered Price", dialog());
-    assert(field("Actual Purchase Price").value === "700.00" && field("Pricing Quantity").value === "5.00", "Restore price failed");
+    assert(field("Actual Purchase Price").value === "700.00" && field("Pricing Quantity").value === "5", "Restore price failed");
     change(field("Order Quantity (kg)"), "10");
     await click("Override Quotation", dialog());
     change(field("Actual Purchase Price (LKR)"), "3.50");
@@ -675,14 +742,14 @@ function testBrowser() {
     assert(purchaseWrites.length === 1, "Duplicate draft request");
     const [submitted] = purchaseWrites[0].body.items;
     assert(Object.keys(submitted).sort().join() === "item_id,pricing_quantity,quantity,unit_cost"
-      && submitted.pricing_quantity === "5.00" && submitted.unit_cost === "3.50", "Locked quotation payload changed");
+      && submitted.quantity === "10" && submitted.pricing_quantity === "5.00" && submitted.unit_cost === "3.50", "Locked quotation payload changed");
     await click("Save draft", dialog());
     await wait(() => includes(dialog(), "PO-2026-000002") && button("Edit draft", dialog()), "Draft detail");
     assert(includes(dialog(), "Fixture Recorder") && includes(dialog(), "7.00"), "Saved detail missing amount or recorder");
     saveMappings(supplier.supplier_id, [{ item_id: 1, pricing_quantity: "7", unit_cost: "280.00" }]);
     await click("Edit draft", dialog());
     await wait(() => field("Actual Purchase Price (LKR)")?.value === "3.50" && button("Save draft", dialog())?.disabled === false, "Editable draft line");
-    assert(field("Pricing Quantity").value === "5.00" && includes(dialog(), "280.00 / 7 kg") && includes(dialog(), "differs from"), "Draft price comparison missing");
+    assert(field("Pricing Quantity").value === "5" && includes(dialog(), "280.00 / 7 kg") && includes(dialog(), "differs from"), "Draft price comparison missing");
     assert(field("Actual Purchase Price").readOnly && field("Pricing Quantity").readOnly, "Draft quotation unlocked");
     saveMappings(supplier.supplier_id, [{ item_id: 1, pricing_quantity: "7", unit_cost: null }]);
     await click("Cancel", dialog());
@@ -748,32 +815,36 @@ function testBrowser() {
     await wait(() => field("Delivered")?.value === "10.00", "receive all");
     await click("Review Goods Receipt");
     await wait(() => includes(dialog(), "Expected order status · Received"), "full delivery");
+    const preview = (text) => [...dialog().querySelectorAll("p")].some((p) => p.textContent.trim() === text);
+    assert(preview("Delivered 10"), "Delivery review retained trailing zeros");
     await click("Back to Edit");
-    await wait(() => field("Delivered"), "preserved delivery");
+    await wait(() => field("Delivered")?.value === "10.00", "preserved delivery");
     confirmAnswer = false;
     await click("Cancel", dialog());
     assert(field("Delivered") && confirmations.at(-1).includes("Discard"), "Discard protection");
     confirmAnswer = true;
     change(field("Delivered"), "11");
     await wait(() => includes(dialog(), "excess") && button("Review Goods Receipt").disabled, "over-acceptance");
-    change(field("Delivered"), "5");
+    change(field("Delivered"), "5.00");
     change(field("Rejected"), "5");
     change(await wait(() => field("Rejection reason"), "conditional reason"), "DAMAGED_GOODS");
     await wait(() => !button("Review Goods Receipt").disabled, "valid rejection");
     await click("Review Goods Receipt");
     await wait(() => includes(dialog(), "no stock will be added"), "full rejection");
     await click("Back to Edit");
-    change(await wait(() => field("Rejected"), "edit rejection"), "1");
-    await wait(() => includes(dialog(), "Accepted 4.00") && includes(dialog(), "Remaining 6.00"), "partial quantities");
+    change(await wait(() => field("Rejected"), "edit rejection"), "1.00");
+    await wait(() => preview("Accepted 4") && preview("Remaining 6"), "partial quantities");
     await click("Review Goods Receipt");
     await click("Confirm Goods Receipt");
-    await wait(() => includes(dialog(), "Receiving quantities changed") && includes(dialog(), "Remaining 4.00"), "stale revision");
+    await wait(() => includes(dialog(), "Receiving quantities changed") && preview("Remaining 4"), "stale revision");
     await click("Review Goods Receipt");
     const confirm = await wait(() => button("Confirm Goods Receipt"), "second confirmation");
     confirm.click();
     confirm.click();
     await wait(() => button("Retry confirmation"), "uncertain outcome");
     assert(confirmationsSent.length === 2 && button("Back to Edit").disabled, "Duplicate submission");
+    const receiptLine = confirmationsSent[1].items[0];
+    assert(receiptLine.delivered_quantity === "5.00" && receiptLine.rejected_quantity === "1.00", "Receipt payload changed");
     await click("Retry confirmation");
     await wait(() => includes(dialog(), "GRN-TEST-5") && includes(dialog(), "#77"), "confirmed receipt");
     assert(!field("Delivered") && JSON.stringify(confirmationsSent[1]) === JSON.stringify(confirmationsSent[2]), "Unsafe retry or editable receipt");
@@ -786,25 +857,180 @@ function testBrowser() {
     await wait(() => row("GRN-TEST-5"), "refreshed receipt list");
   }
 
-  async function check() {
+  async function signIn() {
     await wait(() => document.querySelector('input[name="username"]'), "Sign-in form");
     change(document.querySelector('input[name="username"]'), user.username);
     change(document.querySelector('input[name="password"]'), "fixture-password");
     await click("Sign In");
+  }
+
+  async function checkOverview() {
+    let release;
+    const success = inventoryResponse;
+    inventoryResponse = () => new Promise((resolve) => { release = resolve; });
+    await signIn();
+    await wait(() => release && includes(document.body, "Loading inventory"), "initial inventory loading");
+    assert(!row("Fixture bakery balance"), "Seeded data appeared while loading");
+    release(Response.json({}, { status: 500 }));
+    await wait(() => button("Retry"), "inventory error");
+    assert(!includes(document.body, "No low-stock"), "Failed inventory looked healthy");
+    for (const [code, text] of [["PURCHASE_WAREHOUSE_UNAVAILABLE", "warehouse configuration"],
+      ["INVENTORY_DATA_INVALID", "cannot be verified"]]) {
+      inventoryResponse = () => Response.json({ code }, { status: 503 });
+      await click("Retry");
+      await wait(() => includes(document.body, text), code);
+    }
+    inventoryResponse = success;
+    await click("Retry");
+    await wait(() => row("Whole milk"), "inventory retry");
+    const root = document.querySelector(".m01-overview");
+    const counts = () => [...root.querySelectorAll(".stat-card strong")].map((node) => node.textContent);
+    assert(counts().slice(0, 4).join() === "7,4,2,1", "Inventory counts");
+    assert(includes(root, "2 registered items") && includes(root, "Missing minimums"), "Missing stock indicators");
+    assert(includes(root, "At minimum stock level") && includes(root, "1.75 L below minimum"), "Shortfalls");
+    assert(includes(row("Sunflower oil"), "Inactive") && includes(row("Sunflower oil"), "0 L"), "Inactive or zero minimum");
+    assert(includes(row("Recycled paper packaging rolls"), "5,120.5 pcs"), "Grouped stock quantity");
+    assert(document.documentElement.scrollWidth <= innerWidth, "Overview exceeds viewport");
+    assert(includes(root.querySelector(".alert-row"), "Out of stock"), "Alert priority");
+    assert(includes(root.querySelector(".alert-row:last-child"), "No minimum"), "Warning separate from stock alerts");
+    const initial = overviewCalls;
+    const search = root.querySelector('input[type="search"]');
+    const set = (name, value) => change(root.querySelector('[name="' + name + '"]'), value);
+    const last = () => queries.at(-1);
+    const pause = () => new Promise(resolve => setTimeout(resolve, 60));
+    const start = queries.length;
+    change(search, "Ri");
+    await pause();
+    change(search, "Rice");
+    await wait(() => stale, "debounced request");
+    assert(queries.length === start + 1, "Search was not debounced");
+    change(search, " milk ");
+    await wait(() => row("Whole milk") && !row("Rice flour"), "search milk");
+    assert(stale.signal.aborted, "Obsolete search not aborted");
+    stale.finish();
+    await pause();
+    assert(!row("Rice flour"), "Obsolete response won");
+    change(search, "zzz");
+    await wait(() => includes(root, "No matching items"), "empty search");
+    change(search, "");
+    await wait(() => row("Rice flour"), "clear search");
+    root.querySelector("summary").click();
+    for (const [key, value] of Object.entries({ category_id: "1", item_type: "RAW_MATERIAL", activation: "ACTIVE",
+      threshold_state: "CONFIGURED", stock_status: "LOW_STOCK" })) {
+      set(key, value);
+      await wait(() => last()[key] === value, key);
+    }
+    assert(includes(root, "5 active") && last().category_id === "1", "Combined filters");
+    assert(document.documentElement.scrollWidth <= innerWidth, "Filters overflow");
+    root.querySelector("summary").click();
+    await click("Reset filters", root);
+    await wait(() => last().activation === "DEFAULT" && !last().category_id, "reset");
+    set("sort", "stock_priority");
+    await wait(() => includes(root, "1–10 of 11"), "priority sort");
+    await click("Next", root);
+    await wait(() => row("Extra 14") && includes(root, "11–11 of 11"), "page two");
+    set("limit", "25");
+    await wait(() => includes(root, "1–11 of 11") && last().page === "1", "page size reset");
+    set("limit", "10");
+    await wait(() => includes(root, "1–10 of 11"), "ten rows");
+    await click("Next", root);
+    await wait(() => last().page === "2" && row("Extra 14"), "next");
+    shrunk = true;
+    await click("Refresh", root);
+    await wait(() => last().page === "1" && includes(root, "1–7 of 7"), "recover after page removed");
+    assert(last().sort === "stock_priority", "Refresh lost sorting");
+    shrunk = false;
+    set("sort", "item_code_desc");
+    await wait(() => last().sort === "item_code_desc", "code sort");
+    set("sort", "stock_priority");
+    await wait(() => includes(root, "1–10 of 11"), "restored data");
+    await click("Next", root);
+    await wait(() => last().page === "2" && row("Extra 14"), "next after refresh");
+    root.querySelector(".inventory-note button").click();
+    await wait(() => row("Missing balance") && last().page === "1", "missing shortcut");
+    assert(includes(row("Missing balance"), "—") && includes(row("Missing balance"), "N/A"), "Missing display");
+    await click("Reset filters", root);
+    await wait(() => row("Whole milk"), "reset missing");
+    const trigger = row("Whole milk").querySelector("button");
+    trigger.click();
+    await wait(() => includes(dialog(), "Loading item details"), "details loading");
+    await click("Retry details");
+    await wait(() => includes(dialog(), "1.75 L below minimum"), "details retry");
+    assert(dialog().scrollWidth <= dialog().clientWidth, "Details overflow");
+    assert(dialog().contains(document.activeElement), "Modal lost focus after retry");
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await close();
+    assert(document.activeElement === trigger, "Details focus return");
+    assert(overviewCalls === initial + 1 && counts()[0] === "7", "Browsing changed statistics");
+    const refresh = button("Refresh", root);
+    refresh.focus();
+    assert(document.activeElement === refresh && root.querySelector(".table-wrap").tabIndex === 0, "Keyboard access");
+    const stamp = root.querySelector(".page-header p").textContent;
+    inventoryResponse = () => { throw new TypeError("offline"); };
+    refresh.click();
+    await wait(() => includes(root, "may be outdated"), "refresh error");
+    assert(row("Whole milk") && stamp === root.querySelector(".page-header p").textContent, "Last snapshot lost");
+    noBalances = true;
+    inventoryResponse = () => Response.json({ data: { ...overview, items: [], alerts: [], warnings: [],
+      stats: Object.fromEntries(Object.keys(overview.stats).map((key) => [key, 0])) } });
+    await click("Retry");
+    await wait(() => includes(root, "No recorded inventory") && includes(root, "No low-stock"), "empty inventory");
+    noBalances = false;
+    inventoryResponse = () => new Promise((resolve) => { release = resolve; });
+    release = null;
+    await click("Refresh");
+    await wait(() => release && button("Refreshing…")?.disabled, "refresh lock");
+    await click("Item Master", root);
+    await wait(() => tab("Item master")?.classList.contains("active"), "Item Master shortcut");
+    inventoryResponse = success;
+    await click("Overview");
+    await wait(() => row("Whole milk"), "refresh on return");
+    release(Response.json({}, { status: 403 }));
+    await click("Stock Purchasing", document.querySelector(".quick-actions"));
+    await wait(() => location.pathname === "/purchases", "purchasing shortcut");
+    await click("Overview");
+    await wait(() => row("Whole milk"), "return from purchasing");
+    await click("Goods Receiving", document.querySelector(".quick-actions"));
+    await wait(() => location.pathname === "/goods-receipts", "receiving shortcut");
+    await click("Sign out");
+    const previous = purchaseStatsCalls;
+    session.assignments = [{ ...warehouse, role_name: "INVENTORY_CONTROLLER", enabled_features: ["STOCK_TRANSFERS"] }];
+    session.default_dashboard_route = "/dashboard/inventory";
+    await signIn();
+    await wait(() => row("Whole milk"), "controller inventory");
+    assert(!button("Stock Purchasing") && !button("Goods Receiving") && previous === purchaseStatsCalls,
+      "Controller received procurement controls or requests");
+    assert([...document.querySelectorAll(".stat-card strong")].slice(-2).every((el) => el.textContent === "—"),
+      "Restricted purchasing counts must be unavailable");
+    for (const [status, message] of [[403, "do not have access"], [401, "session has expired"]]) {
+      inventoryResponse = () => Response.json({}, { status });
+      await click(status === 403 ? "Refresh" : "Retry");
+      await wait(() => includes(document.body, message), "inventory access error " + status);
+      assert(!row("Whole milk") && !button("Supplier Management"), "Restricted inventory remained visible");
+    }
+    inventoryResponse = success;
+    await click("Sign out");
+    session.assignments = assignments;
+    session.default_dashboard_route = "/dashboard/procurement";
+    await signIn();
+  }
+
+  async function check() {
+    await checkOverview();
     for (const name of ["Fixture bakery balance", "Fixture meal balance"]) {
       const balance = await wait(() => row(name), name);
       assert(balance.cells[1].textContent.includes("pcs"), "Inventory balance row was lost");
       assert(balance.cells[2].textContent.trim() === "N/A", "Inventory table showed a legacy threshold");
       assert(balance.cells[3].textContent.trim() !== "Low stock", "Inventory table used a legacy threshold");
     }
-    await click("Suppliers & Items");
+    await click("Supplier Management");
     await checkSuppliers();
     (await wait(() => tab("Item master"), "Item master tab")).click();
     await wait(() => row("Fixture meal"), "Item table");
     checkThresholdTooltip("Fixture bread", "Bakery Products");
     checkThresholdTooltip("Fixture meal", "Prepared Meals");
-    assert(row("Fixture flour").cells[4].textContent === "0.00", "Configured zero was lost");
-    assert(row("Fixture beverage").cells[4].textContent === String.fromCharCode(8212), "Missing threshold was lost: " + row("Fixture beverage").cells[4].textContent);
+    assert(row("Fixture flour").cells[4].textContent === "0", "Configured zero was lost");
+    assert(row("Fixture beverage").cells[4].textContent === "Not Configured", "Missing threshold was lost: " + row("Fixture beverage").cells[4].textContent);
     assert(row("Fixture juice").cells[4].textContent === "12", "Configured beverage threshold was lost");
     assert(!button("Thresholds"), "Legacy action is present");
 
@@ -904,7 +1130,7 @@ try {
   timer = setTimeout(() => child.kill(), 25000);
   const [code] = await once(child, "close");
   const outcome = output.match(/<pre id="browser-test-result">(.*?)<\/pre>/)?.[1];
-  console.log(outcome === "PASS" ? "Sign-in, Item Master, Supplier Management, Stock Purchasing and Goods Receiving browser checks passed." : outcome || "Edge exited " + code + " without a result. " + errors.slice(0, 900));
+  console.log(outcome === "PASS" ? "Sign-in, Central Inventory, Item Master, Supplier Management, Stock Purchasing and Goods Receiving browser checks passed." : outcome || "Edge exited " + code + " without a result. " + errors.slice(0, 900));
   process.exitCode = outcome === "PASS" ? 0 : 1;
 } finally {
   clearTimeout(timer);

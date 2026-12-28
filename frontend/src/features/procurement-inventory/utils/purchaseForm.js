@@ -1,4 +1,5 @@
 import { costError, isValidAmount, pricingQuantityError } from "../../../../../shared/supplierItems.mjs";
+import { formatQuantity } from "./quantityFormatter.js";
 
 export const purchaseStatuses = {
   DRAFT: ["Draft", "gray"],
@@ -29,8 +30,8 @@ export function formatLkr(value) {
 }
 
 export function pricingBasis(item) {
-  const quantity = String(item.pricing_quantity ?? 1).replace(/\.00?$/, "").replace(/(\.\d)0$/, "$1");
-  return `${quantity} ${item.unit}`;
+  // Legacy quotations without a pricing basis are per single unit.
+  return formatQuantity(item.pricing_quantity === undefined ? 1 : item.pricing_quantity, item.unit);
 }
 
 export function quotation(item) {

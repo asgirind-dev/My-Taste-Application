@@ -4,6 +4,7 @@ import itemRoutes from "./itemRoutes.js";
 import supplierItemRoutes from "./supplierItemRoutes.js";
 import purchaseRoutes from "./purchaseRoutes.js";
 import goodsReceiptRoutes from "./goodsReceiptRoutes.js";
+import inventoryRoutes from "./inventoryRoutes.js";
 
 const router = Router();
 
@@ -21,5 +22,6 @@ router.use(itemRoutes);
 router.use(supplierItemRoutes);
 router.use("/purchases", purchaseRoutes);
 router.use("/goods-receipts", goodsReceiptRoutes);
+router.use("/inventory", inventoryRoutes);
 
 export default router;

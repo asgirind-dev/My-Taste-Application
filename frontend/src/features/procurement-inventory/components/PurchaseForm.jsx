@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBlocker } from "react-router-dom";
+import { formatQuantity } from "../utils/quantityFormatter.js";
 import { Button, Field, Icon, Modal } from "../../../components/common";
 import { createPurchase, getEligibleItems, orderPurchase, updatePurchase } from "../services/purchaseService.js";
 import { usePurchaseResource } from "../hooks/usePurchaseResource.js";
@@ -267,7 +268,7 @@ export function PurchaseForm({ draft, options, user, onClose, onSaved }) {
                     error={basisError && <span role="alert">{basisError}</span>}>
                     <input key={edit ? "editing" : "locked"} autoFocus={Boolean(edit)} inputMode="decimal"
                       className="read-only:bg-gray-100" readOnly={!edit} aria-invalid={Boolean(basisError)}
-                      value={fields.pricing_quantity}
+                      value={edit ? fields.pricing_quantity : formatQuantity(fields.pricing_quantity)}
                       onChange={(event) => edit && editQuotation(line, { ...edit, pricing_quantity: event.target.value })} />
                   </Field>
                   <Field label={priceLabel} error={priceError && <span role="alert">{priceError}</span>}>
@@ -303,7 +304,7 @@ export function PurchaseForm({ draft, options, user, onClose, onSaved }) {
           })}
         </fieldset>
 
-        <div className="total-bar"><span>{lines.length} distinct items</span><b>{hasInvalidAmount ? "—" : formatLkr(total)}</b></div>
+        <div className="total-bar"><span>{formatQuantity(lines.length)} distinct items</span><b>{hasInvalidAmount ? "—" : formatLkr(total)}</b></div>
         {editing && <p role="status" className="mt-3 text-sm text-blue-800">
           Apply or cancel all quotation changes before continuing. The purchase total uses applied quotations.
         </p>}

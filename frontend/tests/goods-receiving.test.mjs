@@ -21,8 +21,8 @@ test("mixed delivery subtracts exactly and requires explicit rejection of excess
   const result = entry("0.30","0.20","EXPIRED");
   assert.equal(result.valid,true);
   assert.equal(result.status,"PARTIALLY_RECEIVED");
-  assert.equal(display(result.lines[0].accepted),"0.10");
-  assert.equal(display(result.lines[0].remaining),"0.20");
+  assert.equal(display(result.lines[0].accepted),"0.1");
+  assert.equal(display(result.lines[0].remaining),"0.2");
   assert.equal(entry("0.31").valid,false);
   assert.equal(entry("0.31","0.01","EXCESS").status,"RECEIVED");
 });
@@ -33,7 +33,7 @@ test("reject-only keeps the prior status and needs an explanation for Other", ()
   assert.equal(result.valid,true);
   assert.equal(result.stock,false);
   assert.equal(result.status,order.status);
-  assert.equal(display(result.lines[0].remaining),"0.30");
+  assert.equal(display(result.lines[0].remaining),"0.3");
 });
 
 test("invalid delivery cannot advance to confirmation", () => {

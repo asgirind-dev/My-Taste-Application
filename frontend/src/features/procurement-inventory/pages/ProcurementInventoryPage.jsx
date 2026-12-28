@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import {
   Badge,
   Button,
@@ -8,6 +9,7 @@ import {
   Search,
 } from "../../../components/common";
 import { useDemo } from "../../../contexts/DemoStateContext";
+import { formatQuantity } from "../utils/quantityFormatter.js";
 import {
   getSuppliers,
   setSupplierStatus,
@@ -22,7 +24,8 @@ import { filterSuppliers } from "../utils/supplierFilters.js";
 export function ProcurementInventoryPage() {
   const { notify } = useDemo();
 
-  const [tab, setTab] = useState("suppliers");
+  const { state } = useLocation();
+  const [tab, setTab] = useState(state?.tab === "items" ? "items" : "suppliers");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const itemList = useItemList();
@@ -114,14 +117,14 @@ export function ProcurementInventoryPage() {
             setSearch("");
           }}
         >
-          Suppliers <span>{suppliers.length}</span>
+          Suppliers <span>{formatQuantity(suppliers.length)}</span>
         </button>
 
         <button
           className={tab === "items" ? "active" : ""}
           onClick={() => { setTab("items"); setSearch(""); }}
         >
-          Item master <span>{itemList.items.length}</span>
+          Item master <span>{formatQuantity(itemList.items.length)}</span>
         </button>
       </div>
 
@@ -132,19 +135,19 @@ export function ProcurementInventoryPage() {
             <Card>
               <div className="p-4">
                 <p className="text-sm text-gray-500">Total suppliers</p>
-                <strong className="text-2xl">{suppliers.length}</strong>
+                <strong className="text-2xl">{formatQuantity(suppliers.length)}</strong>
               </div>
             </Card>
             <Card>
               <div className="p-4">
                 <p className="text-sm text-gray-500">Active suppliers</p>
-                <strong className="text-2xl">{activeCount}</strong>
+                <strong className="text-2xl">{formatQuantity(activeCount)}</strong>
               </div>
             </Card>
             <Card>
               <div className="p-4">
                 <p className="text-sm text-gray-500">Inactive suppliers</p>
-                <strong className="text-2xl">{suppliers.length - activeCount}</strong>
+                <strong className="text-2xl">{formatQuantity(suppliers.length - activeCount)}</strong>
               </div>
             </Card>
           </div>

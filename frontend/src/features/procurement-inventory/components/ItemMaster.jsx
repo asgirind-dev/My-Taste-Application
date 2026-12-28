@@ -5,6 +5,7 @@ import {
 } from "../services/itemService.js";
 import { defaultCategoryId, generateItemCode, ITEM_TYPES } from "../utils/itemForm.js";
 import { supportsMinimumStockThreshold } from "../../../../../shared/itemThresholds.mjs";
+import { formatQuantity, formatThreshold } from "../utils/quantityFormatter.js";
 
 const DEFAULT_TYPE = "RAW_MATERIAL";
 
@@ -42,7 +43,7 @@ export function ItemMaster({ itemList, dialog, setDialog, search, setSearch, fil
           <Button variant="secondary" onClick={refresh} disabled={loading}>
             <Icon name="refresh-cw" /> Refresh
           </Button>
-          <span className="text-sm text-gray-500">{filtered.length} items</span>
+          <span className="text-sm text-gray-500">{formatQuantity(filtered.length)} items</span>
         </div>
         {error && <ErrorMessage message={error} />}
         <div className="table-wrap">
@@ -65,7 +66,7 @@ export function ItemMaster({ itemList, dialog, setDialog, search, setSearch, fil
                   <td>{item.item_type?.replaceAll("_", " ")}</td>
                   <td>{item.unit}</td>
                   <td>
-                    {supportsMinimumStockThreshold(item.item_type) ? item.threshold ?? "—" : (
+                    {supportsMinimumStockThreshold(item.item_type) ? formatThreshold(item.threshold) : (
                       <ThresholdNotApplicable itemType={item.item_type} />
                     )}
                   </td>

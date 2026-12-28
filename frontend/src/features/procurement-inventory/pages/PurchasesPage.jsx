@@ -1,6 +1,7 @@
 ﻿import { useCallback, useDeferredValue, useRef, useState } from "react";
 import { Badge, Button, Card, Field, Icon, Modal, PageHeader } from "../../../components/common";
 import { useDemo } from "../../../contexts/DemoStateContext";
+import { formatQuantity } from "../utils/quantityFormatter.js";
 import { PurchaseForm } from "../components/PurchaseForm.jsx";
 import { PurchaseDetails } from "../components/PurchaseDetails.jsx";
 import { usePurchaseResource } from "../hooks/usePurchaseResource.js";
@@ -118,7 +119,7 @@ export function PurchasesPage() {
         {Object.entries(statsCards).map(([key, label]) => (
           <Card key={key}><div className="p-4">
             <p className="text-sm text-gray-600">{label}</p>
-            <strong className="text-2xl">{stats.data?.[key] ?? "—"}</strong>
+            <strong className="text-2xl">{formatQuantity(stats.data?.[key])}</strong>
           </div></Card>
         ))}
       </div>
@@ -161,9 +162,9 @@ export function PurchasesPage() {
               {list.data?.purchases.map((record) => (
                 <tr key={record.purchase_id}>
                   <td><b>{record.reference_no}</b></td><td className="whitespace-nowrap">{record.purchase_date}</td>
-                  <td>{record.supplier_name}</td><td>{record.total_items}</td>
+                  <td>{record.supplier_name}</td><td>{formatQuantity(record.total_items)}</td>
                   <td className="whitespace-nowrap">{formatLkr(record.total_amount)}</td>
-                  <td>{record.delivery_progress.completed_lines} of {record.delivery_progress.total_lines} lines
+                  <td>{formatQuantity(record.delivery_progress.completed_lines)} of {formatQuantity(record.delivery_progress.total_lines)} lines
                     {record.delivery_progress.inconsistent && <small>Check receipt records</small>}
                   </td>
                   <td><StatusBadge value={record.status} /></td><td>{record.recorded_by_name}</td>
@@ -182,7 +183,7 @@ export function PurchasesPage() {
         </div>
         {list.data && (lastPage > 1 || page > 1) && (
           <div className="flex flex-wrap items-center justify-end gap-3 p-4">
-            <span>Page {page} of {lastPage} · {list.data.total} purchases</span>
+            <span>Page {page} of {lastPage} · {formatQuantity(list.data.total)} purchases</span>
             <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(Math.min(page - 1, lastPage))}>Previous</Button>
             <Button variant="secondary" disabled={page >= lastPage} onClick={() => setPage(page + 1)}>Next</Button>
           </div>

@@ -3,6 +3,7 @@ import { useBlocker } from "react-router-dom";
 import { Button, Field, Modal } from "../../../components/common";
 import { reasons, hundredths } from "../../../../../shared/goodsReceiving.mjs";
 import { display, receiveAll, summarize } from "../utils/goodsReceiptForm.js";
+import { formatQuantity } from "../utils/quantityFormatter.js";
 import { purchaseStatuses, purchaseTimestamp } from "../utils/purchaseForm.js";
 import { confirmReceipt } from "../services/goodsReceiptService.js";
 
@@ -14,11 +15,11 @@ function InspectionLine({ line, review, update }) {
   </Field>;
   return <section className="my-3 rounded-xl border border-gray-200 p-4">
     <h3>{item.item_name} ({item.unit}) · {item.item_code}</h3>
-    <p className="mb-3 text-sm text-gray-600">Ordered {item.quantity} · Previously accepted {item.confirmed_received_quantity} · Outstanding {item.remaining_quantity}
+    <p className="mb-3 text-sm text-gray-600">Ordered {formatQuantity(item.quantity)} · Previously accepted {formatQuantity(item.confirmed_received_quantity)} · Outstanding {formatQuantity(item.remaining_quantity)}
       {item.fully_received && " · Complete"}</p>
     <div className="grid grid-cols-2 items-center gap-3 sm:grid-cols-4">
       {review ? <>
-        <p>Delivered <b>{input.delivered_quantity}</b></p><p>Rejected <b>{input.rejected_quantity}</b></p>
+        <p>Delivered <b>{formatQuantity(input.delivered_quantity)}</b></p><p>Rejected <b>{formatQuantity(input.rejected_quantity)}</b></p>
       </> : <>{field("delivered_quantity","Delivered","")}{field("rejected_quantity","Rejected","0")}</>}
       <p className="text-emerald-800">Accepted <b>{display(accepted)}</b></p>
       <p>Remaining <b>{display(remaining)}</b></p>
