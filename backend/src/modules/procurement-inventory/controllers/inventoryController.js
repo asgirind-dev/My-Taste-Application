@@ -1,7 +1,7 @@
 import { authorizeAccess } from "../../../middleware/auth.js";
 import { resolveWarehouse } from "../services/purchaseService.js";
-import { inventoryFilters, inventoryId } from "../validators/inventoryValidator.js";
-import { getOverview, getItems, getItem, getOptions } from "../services/inventoryService.js";
+import { inventoryFilters, inventoryId, movementFilters, movementId } from "../validators/inventoryValidator.js";
+import { getOverview, getItems, getItem, getOptions, getMovements, getMovement, getMovementSummary } from "../services/inventoryService.js";
 import { SupplierError, validateSupplierId } from "../validators/supplierValidator.js";
 import { respond } from "./supplierController.js";
 
@@ -31,3 +31,10 @@ export const overview = respond((req) => getOverview(req.locationContext.locatio
 export const items = respond((req) => getItems(req.locationContext.location_id, req.user.user_id, inventoryFilters(req.query)));
 export const item = respond((req) => getItem(req.locationContext.location_id, req.user.user_id, inventoryId(req.params.id)));
 export const options = respond((req) => getOptions(req.locationContext.location_id, req.user.user_id));
+
+export const movements = respond((req) =>
+  getMovements(req.locationContext.location_id, req.user.user_id, movementFilters(req.query)));
+export const movement = respond((req) =>
+  getMovement(req.locationContext.location_id, req.user.user_id, movementId(req.params.id)));
+export const movementSummary = respond((req) =>
+  getMovementSummary(req.locationContext.location_id, req.user.user_id));

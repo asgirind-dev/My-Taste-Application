@@ -2,19 +2,19 @@ import pool from "../../../config/db.js";
 import { THRESHOLD_EXCLUDED_ITEM_TYPES } from "../../../../../shared/itemThresholds.mjs";
 
 // All reads recheck the role/feature pair in the snapshot that supplies the data.
-const warehouse = `WITH warehouse AS (
+export const warehouse = `WITH permissions AS (
+      SELECT a.location_id, r.role_name='SYSTEM_ADMIN' AS admin,
+        r.role_name='PROCUREMENT_OFFICER' AND f.feature_code='PROCUREMENT_GRN' AS procurement,
+        r.role_name='INVENTORY_CONTROLLER' AND f.feature_code IN ('STOCK_TRANSFERS','STOCK_ADJUSTMENTS') AS inventory
+      FROM users u
+      JOIN user_assignments a ON a.user_id=u.user_id AND a.is_active
+      JOIN roles r ON r.role_id=a.role_id
+      LEFT JOIN location_features lf ON lf.location_id=a.location_id AND lf.is_enabled
+      LEFT JOIN features f ON f.feature_id=lf.feature_id
+      WHERE u.user_id=$2 AND u.account_status='ACTIVE'
+    ), warehouse AS (
       SELECT l.location_id, l.location_code, l.location_name, EXISTS (
-        SELECT 1 FROM users u
-        JOIN user_assignments a ON a.user_id=u.user_id AND a.is_active
-        JOIN roles r ON r.role_id=a.role_id
-        LEFT JOIN location_features lf ON lf.location_id=a.location_id AND lf.is_enabled
-        LEFT JOIN features f ON f.feature_id=lf.feature_id
-        WHERE u.user_id=$2 AND u.account_status='ACTIVE' AND (
-          r.role_name='SYSTEM_ADMIN' OR (a.location_id=l.location_id AND (
-            (r.role_name='PROCUREMENT_OFFICER' AND f.feature_code='PROCUREMENT_GRN') OR
-            (r.role_name='INVENTORY_CONTROLLER' AND f.feature_code IN ('STOCK_TRANSFERS','STOCK_ADJUSTMENTS'))
-          ))
-        )
+        SELECT FROM permissions WHERE admin OR (location_id=l.location_id AND (procurement OR inventory))
       ) AS authorized
       FROM locations l WHERE l.location_id=$1 AND l.location_code='WH-01'
         AND l.location_type='WAREHOUSE' AND l.is_active
@@ -45,7 +45,7 @@ const inventory = `${warehouse}, catalog AS (
     )`;
 const population = "(is_active OR (NOT missing AND qty IS DISTINCT FROM 0))";
 
-async function snapshot(statement, params) {
+export async function snapshot(statement, params) {
   const { rows } = await pool.query(statement, params);
   return rows[0];
 }
@@ -93,7 +93,7 @@ const order = {
 const fields = `item_id, item_code, item_name, item_type, category_id, category_name,
   unit_id, unit_name, unit AS unit_abbreviation, is_active, NOT missing AS has_stock_balance,
   qty::text AS quantity_on_hand, minimum::text AS minimum_quantity, threshold_state, stock_status, updated_at`;
-const context = "w.authorized, to_jsonb(w)-'authorized' AS warehouse, statement_timestamp() AS retrieved_at";
+export const context = "w.authorized, to_jsonb(w)-'authorized' AS warehouse, statement_timestamp() AS retrieved_at";
 
 export function readItems(locationId, userId, filters) {
   const { search, category_id, item_type, activation, stock_status, threshold_state, sort, page, limit } = filters;

@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { StockMovementHistory } from "../components/StockMovementHistory";
 import { Button, Card, PageHeader, StatCard } from "../../../components/common";
 import { QuickActions } from "../../../components/tables";
 import { useDemo } from "../../../contexts/DemoStateContext";
@@ -22,7 +25,43 @@ export function StockDashboardPage() {
   return <Overview key={[user?.user_id, role, canPurchase].join("-")} role={role} canPurchase={canPurchase} />;
 }
 
+const tabs = [
+  { id: "inventory", label: "Central Inventory" },
+  { id: "movements", label: "Stock Movement History" },
+];
+
+function OverviewPanel({ id, active, children }) {
+  // Keep visited panels mounted so each browser retains its query, results and page.
+  const [visited, setVisited] = useState(active);
+  if (active && !visited) setVisited(true);
+  return <div role="tabpanel" id={"overview-panel-" + id} aria-labelledby={"overview-tab-" + id} hidden={!active}>
+    {visited && children}
+  </div>;
+}
+
 function Overview({ role, canPurchase }) {
+  const [params, setParams] = useSearchParams();
+  const showHistory = params.get("tab") === "movements";
+  const activeTab = showHistory ? "movements" : "inventory";
+
+  function selectTab(id) {
+    if (id === activeTab) return;
+    const next = new URLSearchParams(params);
+    if (id === "inventory") next.delete("tab");
+    else next.set("tab", id);
+    setParams(next, { preventScrollReset: true });
+  }
+
+  function handleTabKey(event, index) {
+    const keys = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length,
+      Home: 0, End: tabs.length - 1 };
+    if (!Object.hasOwn(keys, event.key)) return;
+    event.preventDefault();
+    const target = keys[event.key];
+    event.currentTarget.parentElement.children[target].focus();
+    selectTab(tabs[target].id);
+  }
+
   const { navigate, signOut } = useDemo();
   const { data, loading, error, purchases, purchaseLoading, revision, refresh } = useInventoryOverview(canPurchase);
   const stats = data?.stats;
@@ -71,16 +110,30 @@ function Overview({ role, canPurchase }) {
       {actions.length > 0 && <QuickActions actions={actions} navigate={(target) => typeof target === "string"
         ? navigate(target) : navigate(target.pathname, { state: target.state })} />}
       {loading && !data && <div className="inventory-action-space" aria-hidden="true" />}
-      <div className="grid-main" aria-busy={loading}>
-        <Card title="Central inventory" subtitle={data?.warehouse.location_code ?? placeholder}>
-          {data ? <InventoryBrowser revision={revision} missing={stats.missing_records} />
-            : <div className="inventory-placeholder" role="status">{placeholder}</div>}
-        </Card>
-        <Card title="Stock alerts" subtitle={data
-          ? "Showing " + data.alerts.length + " of " + formatQuantity(stats.stock_alerts) + " · Out of stock first" : placeholder}>
-          {data ? <InventoryAlerts data={data} /> : <div className="inventory-placeholder">{placeholder}</div>}
-        </Card>
+      <div className="tabs" role="tablist" aria-label="Warehouse operations">
+        {tabs.map(({ id, label }, index) => (
+          <button key={id} id={"overview-tab-" + id} role="tab" aria-controls={"overview-panel-" + id}
+            className={activeTab === id ? "active" : ""} aria-selected={activeTab === id}
+            tabIndex={activeTab === id ? 0 : -1} onClick={() => selectTab(id)}
+            onKeyDown={event => handleTabKey(event, index)}>{label}</button>
+        ))}
       </div>
+      <OverviewPanel id="inventory" active={!showHistory}>
+        <div className="grid-main" aria-busy={loading}>
+          <Card title="Central inventory" subtitle={data?.warehouse.location_code ?? placeholder}>
+            {data ? <InventoryBrowser active={!showHistory} revision={revision} missing={stats.missing_records} />
+              : <div className="inventory-placeholder" role="status">{placeholder}</div>}
+          </Card>
+          <Card title="Stock alerts" subtitle={data
+            ? "Showing " + data.alerts.length + " of " + formatQuantity(stats.stock_alerts) + " · Out of stock first" : placeholder}>
+            {data ? <InventoryAlerts data={data} /> : <div className="inventory-placeholder">{placeholder}</div>}
+          </Card>
+        </div>
+      </OverviewPanel>
+      <OverviewPanel id="movements" active={showHistory}>
+        {data ? <StockMovementHistory active={showHistory} revision={revision} />
+          : <div className="inventory-placeholder" role="status">{placeholder}</div>}
+      </OverviewPanel>
     </div>
   );
 }

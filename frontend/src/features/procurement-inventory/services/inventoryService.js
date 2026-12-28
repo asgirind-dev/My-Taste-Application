@@ -13,6 +13,15 @@ export async function readInventory(path, signal) {
       || (path === "options" && !Array.isArray(data.categories))) {
     throw new Error("Invalid inventory response");
   }
+  if (path.startsWith("movements")) {
+    const valid = path === "movements/summary"
+      ? data.summary && Array.isArray(data.movement_types) && Array.isArray(data.reference_types)
+      : path.startsWith("movements?")
+        ? Array.isArray(data.movements) && data.movements.every((m) => typeof m.movement_id === "string")
+          && Number.isInteger(data.pagination?.total_pages)
+        : data.movement?.movement_id === path.slice("movements/".length);
+    if (!valid) throw new Error("Invalid movement response");
+  }
   return data;
 }
 
