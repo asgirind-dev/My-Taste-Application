@@ -37,7 +37,14 @@ const defaults = {
 };
 
 export function useInventoryList(revision) {
-  const [filters, setFilters] = useState(defaults);
+  const list = useInventoryPage("items", defaults, revision);
+  const count = ["category_id", "item_type", "stock_status", "activation", "threshold_state"]
+    .filter((key) => list.filters[key] !== defaults[key]).length;
+  return { ...list, count, reset: (stock_status = "RECORDED") => list.reset({ stock_status }) };
+}
+
+export function useInventoryPage(resource, initial, revision) {
+  const [filters, setFilters] = useState(initial);
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
   const pending = input.trim() !== search;
@@ -48,7 +55,8 @@ export function useInventoryList(revision) {
   }, [input, pending]);
 
   const params = new URLSearchParams(Object.entries({ ...filters, search }).filter(([, value]) => value !== ""));
-  const list = useInventoryRead(pending ? null : "items?" + params, revision);
+  const invalidRange = Boolean(filters.from_date && filters.to_date && filters.from_date > filters.to_date);
+  const list = useInventoryRead(pending || invalidRange ? null : resource + "?" + params, revision);
   const last = Math.max(1, list.data?.pagination.total_pages ?? 1);
   const beyond = list.data && filters.page > last;
   useEffect(() => {
@@ -61,13 +69,11 @@ export function useInventoryList(revision) {
     if (key === "search") setInput(value);
     setFilters((old) => ({ ...old, page: 1, ...(key !== "search" && { [key]: value }) }));
   }
-  function reset(stock_status = "RECORDED") {
+  function reset(overrides) {
     setInput("");
     setSearch("");
-    setFilters({ ...defaults, stock_status });
+    setFilters({ ...initial, ...overrides });
   }
-  const count = ["category_id", "item_type", "stock_status", "activation", "threshold_state"]
-    .filter((key) => filters[key] !== defaults[key]).length;
   return { ...list, data: beyond ? undefined : list.data, loading: list.loading || beyond,
-    filters, count, input, change, reset, pending };
+    filters, invalidRange, input, change, reset, pending };
 }

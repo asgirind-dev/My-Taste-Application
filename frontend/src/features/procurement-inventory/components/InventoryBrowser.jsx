@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Pagination } from "./InventoryPagination";
 import { Button, Empty } from "../../../components/common";
 import { useInventoryList, useInventoryRead } from "../hooks/useInventoryList";
 import { formatQuantity } from "../utils/quantityFormatter";
@@ -7,24 +8,12 @@ import { CentralInventoryTable } from "./CentralInventoryTable";
 import { InventoryFilters } from "./InventoryFilters";
 import { InventoryItemDetails } from "./InventoryItemDetails";
 
-function Pagination({ pagination, change }) {
-  const { page, limit, total, has_previous, has_next } = pagination;
-  return <nav className="inventory-pages" aria-label="Inventory pages">
-    <span role="status">Showing {formatQuantity((page - 1) * limit + 1)}–{formatQuantity(Math.min(page * limit, total))}
-      {" of "}{formatQuantity(total)} items</span>
-    <label>Rows <select name="limit" value={limit} onChange={(e) => change("limit", Number(e.target.value))}>
-      {[10, 25, 50].map((size) => <option key={size}>{size}</option>)}
-    </select></label>
-    <Button variant="secondary" disabled={!has_previous} onClick={() => change("page", page - 1)}>Previous</Button>
-    <Button variant="secondary" disabled={!has_next} onClick={() => change("page", page + 1)}>Next</Button>
-  </nav>;
-}
-
-export function InventoryBrowser({ revision, missing }) {
+export function InventoryBrowser({ active, revision, missing }) {
   const list = useInventoryList(revision);
   const options = useInventoryRead("options", revision);
   const { data, loading, error, filters, change } = list;
   const [selected, setSelected] = useState(null);
+  if (!active && selected) setSelected(null);
   const top = useRef(null);
   function paginate(key, value) {
     change(key, value);

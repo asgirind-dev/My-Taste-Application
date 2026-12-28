@@ -169,6 +169,9 @@ function testBrowser() {
       }
       return success(confirmed);
     }
+    if (path[0] === "83") return success({ receipt_reference:"GRN-MOCK-83", supplier_name:"Fixture supplier",
+      warehouse_name:"Central Warehouse", status:"CONFIRMED", movements:["9007199254740993"], items:[],
+      received_at:overview.retrieved_at, confirmed_at:overview.retrieved_at, received_by_name:"Alex", confirmed_by_name:"Alex" });
     if (path[0]) return success(confirmed);
     await new Promise((resolve) => setTimeout(resolve, 80));
     return success({ receipts: confirmed ? [confirmed] : [], limit: 20, total: confirmed ? 1 : 0 });
@@ -201,7 +204,44 @@ function testBrowser() {
     category_name: "Test category", item_type: "RAW_MATERIAL", unit_name: "Litres", difference_from_minimum: "-1.75" }));
   const missing = { ...stock[0], item_id: 8, item_code: "WH-8", item_name: "Missing balance",
     quantity_on_hand: null, stock_status: "NO_BALANCE_RECORDED", has_stock_balance: false };
+  const movementQueries = [];
+  let summaries = 0, failedDetail = false, late;
+  function movementResponse(address, signal) {
+    const reply = data => Response.json({ data: { warehouse, retrieved_at:overview.retrieved_at, ...data } });
+    const endpoint = address.pathname.split("/").at(-1);
+    if (endpoint === "summary") {
+      summaries++;
+      return reply({ summary:{total:11,incoming:11,outgoing:0,invalid_count:0},
+        movement_types:["PURCHASE_RECEIPT","OPENING_BALANCE","FUTURE_TYPE"], reference_types:["GOODS_RECEIPT","OPENING_BALANCE",null] });
+    }
+    const allowed = session.default_dashboard_route !== "/dashboard/inventory";
+    const rows = Array.from({length:11},(_,index) => ({
+      ...stock[4], movement_id:String(9007199254740993n-BigInt(index)), quantity_change:"1250.50",
+      direction:"INCOMING", item_is_active:true, item_name:index===2?"Very long packaging material name for shelf storage":"Whole milk",
+      created_at:"2026-12-01T18:30:00Z", performed_by_name:"Alex Morgan",
+      movement_type:index===2?"FUTURE_TYPE":index<2?"PURCHASE_RECEIPT":"OPENING_BALANCE",
+      reference_type:index===2?null:index<2?"GOODS_RECEIPT":"OPENING_BALANCE",
+      reference_state:index===2?"NO_TYPE":index===1?"UNRESOLVED":index===0?"RESOLVED":"OPENING_BALANCE",
+      reference_id:index<2?83:null, receipt_reference:!index && allowed?"GRN-MOCK-83":null, can_view_receipt:!index && allowed,
+    }));
+    if (endpoint !== "movements") {
+      if (!failedDetail) {
+        failedDetail = true;
+        return new Promise(resolve => setTimeout(() => resolve(Response.json({}, {status:503})),100));
+      }
+      return reply({ movement:rows.find(m=>m.movement_id===endpoint) });
+    }
+    const q = Object.fromEntries(address.searchParams);
+    movementQueries.push(q);
+    const page = Number(q.page), limit = Number(q.limit);
+    const total = q.direction === "OUTGOING" || q.item_id && q.item_id !== "5" ? 0 : rows.length;
+    const response = reply({ movements:total ? rows.slice((page-1)*limit,page*limit) : [],
+      pagination:{ page,limit,total,total_pages:Math.ceil(total/limit),has_next:page*limit<total,has_previous:page>1 } });
+    if (q.search === "late") return new Promise(resolve => { late = { signal, finish:()=>resolve(response) }; });
+    return response;
+  }
   function browse(address, signal) {
+    if (address.pathname.includes("/movements")) return movementResponse(address,signal);
     const base = { warehouse, retrieved_at: overview.retrieved_at };
     const reply = (data) => Response.json({ success: true, data: { ...base, ...data } });
     if (address.pathname.endsWith("/options")) return reply({ categories: [{ category_id: 1, category_name: "Test category" }] });
@@ -864,6 +904,102 @@ function testBrowser() {
     await click("Sign In");
   }
 
+  const inventoryTab = "Central Inventory";
+  const historyTabName = "Stock Movement History";
+  const requestCounts = () => [overviewCalls, purchaseStatsCalls, queries.length, summaries, movementQueries.length].join();
+
+  async function selectedTab(name) {
+    const active = await wait(() => tab(name)?.getAttribute("aria-selected") === "true" && tab(name), name);
+    const panel = document.getElementById(active.getAttribute("aria-controls"));
+    const bar = active.parentElement;
+    assert(panel.getClientRects().length && panel.getAttribute("aria-labelledby") === active.id, "Tab panel visibility");
+    assert(bar.scrollWidth <= bar.clientWidth && document.documentElement.scrollWidth <= innerWidth, "Overview tab overflow");
+    assert([...bar.children].every(node => node === active ||
+      (node.tabIndex === -1 && !document.getElementById(node.getAttribute("aria-controls")).getClientRects().length)),
+      "Inactive panel visible");
+    return panel;
+  }
+
+  async function switchTab(name) {
+    tab(name).click();
+    return selectedTab(name);
+  }
+
+  async function checkMovements(root) {
+    const card = root.querySelector(".movement-history");
+    await wait(() => includes(card,"1–10 of 11 movements"),"initial movement history");
+    if (innerWidth <= 620) {
+      const cells=card.querySelector("tbody tr").cells;
+      assert(cells[0].clientWidth>100 && cells[1].clientWidth>100,"Mobile history item or date too narrow");
+    }
+    assert(summaries === 1 && movementQueries.length === 1, "Duplicate first history requests");
+    const initial = [overviewCalls,queries.length,summaries].join();
+    const last = () => movementQueries.at(-1);
+    const set = (key,value) => change(card.querySelector('[name="'+key+'"]'),value);
+    const input = card.querySelector("input[type=search]");
+    assert(includes(card,"+1,250.5 L") && includes(card,"Future Type") && includes(card,"Unresolved receipt"),"Movement labels");
+    assert(includes(card,"Incoming 11") && includes(card,"Outgoing 0") && includes(card,"Alex Morgan"),"Movement summary");
+    const before = movementQueries.length;
+    change(input,"l");
+    await new Promise(resolve=>setTimeout(resolve,40));
+    change(input,"late");
+    await wait(()=>late,"delayed search");
+    assert(movementQueries.length===before+1,"History debounce");
+    change(input," milk ");
+    await wait(()=>last().search==="milk" && includes(card,"Alex Morgan"),"movement search");
+    assert(late.signal.aborted,"Cancel obsolete movement request");
+    const beforeSwitch = requestCounts();
+    await switchTab(inventoryTab);
+    await switchTab(historyTabName);
+    assert(input.value === " milk " && input.isConnected && beforeSwitch === requestCounts(), "History search lost");
+    late.finish();
+    change(input,"");
+    await wait(()=>!last().search,"clear movement search");
+    set("direction","OUTGOING");
+    await wait(()=>includes(card,"No outgoing movements"),"empty outgoing history");
+    card.querySelector("summary").click();
+    for (const [key,value] of Object.entries({direction:"INCOMING",movement_type:"FUTURE_TYPE",
+      reference_type:"missing",from_date:"2026-12-02",to_date:"2026-12-03",movement_sort:"oldest"})) {
+      set(key,value);
+      await wait(()=>key==="reference_type"?last().missing_reference_type==="true":
+        last()[key==="movement_sort"?"sort":key]===value,key);
+    }
+    assert(last().direction==="INCOMING" && last().from_date && last().movement_type,"combined movement filters");
+    assert(document.documentElement.scrollWidth<=innerWidth,"movement filter overflow");
+    set("to_date","2026-11-30");
+    await wait(()=>includes(card,"From date must"),"date validation");
+    await click("Reset filters",card);
+    card.querySelector("summary").click();
+    await wait(()=>last().sort==="newest" && !last().from_date && includes(card,"1–10 of 11"),"history reset");
+    await click("Next",card);
+    await wait(()=>includes(card,"11–11 of 11"),"movement page");
+    const onPageTwo = requestCounts();
+    window.history.back();
+    await selectedTab(inventoryTab);
+    window.history.forward();
+    await selectedTab(historyTabName);
+    assert(includes(card, "11–11 of 11") && onPageTwo === requestCounts(), "Back/Forward reloaded movement page");
+    set("limit","25");
+    await wait(()=>includes(card,"1–11 of 11") && last().page==="1","movement size");
+    assert(initial===[overviewCalls,queries.length,summaries].join(),"Movement filters disturbed inventory or summary");
+    const trigger=card.querySelector("tbody button");
+    trigger.click();
+    await wait(()=>includes(dialog(),"Loading movement"),"movement loading");
+    await click("Retry movement");
+    await wait(()=>includes(dialog(),"9007199254740993"),"movement BIGINT");
+    assert(dialog().scrollWidth<=dialog().clientWidth,"movement dialog overflow");
+    await click("View Goods Receipt");
+    await wait(()=>dialog()?.ariaLabel==="GRN-MOCK-83","authorized GRN");
+    assert(document.querySelectorAll('[role="dialog"]').length===1,"Nested receipt");
+    dialog().querySelector("button").click();
+    await wait(()=>dialog()?.ariaLabel==="Movement details","return to movement");
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+    await close();
+    assert(document.activeElement===trigger,"Movement focus restoration");
+    await click("Reset filters",card);
+    await wait(()=>last().limit==="10","reset movement page size");
+  }
+
   async function checkOverview() {
     let release;
     const success = inventoryResponse;
@@ -893,6 +1029,16 @@ function testBrowser() {
     assert(document.documentElement.scrollWidth <= innerWidth, "Overview exceeds viewport");
     assert(includes(root.querySelector(".alert-row"), "Out of stock"), "Alert priority");
     assert(includes(root.querySelector(".alert-row:last-child"), "No minimum"), "Warning separate from stock alerts");
+    await selectedTab(inventoryTab);
+    assert(!summaries && !movementQueries.length && !root.querySelector(".movement-history"), "History loaded eagerly");
+    const beforeHistory = [overviewCalls, queries.length, purchaseStatsCalls].join();
+    tab(inventoryTab).focus();
+    tab(inventoryTab).dispatchEvent(new KeyboardEvent("keydown", { key:"ArrowRight", bubbles:true }));
+    await selectedTab(historyTabName);
+    assert(document.activeElement === tab(historyTabName) && location.search === "?tab=movements", "Keyboard tab navigation");
+    await checkMovements(root);
+    await switchTab(inventoryTab);
+    assert(!location.search && beforeHistory === [overviewCalls, queries.length, purchaseStatsCalls].join(), "Inventory reloaded");
     const initial = overviewCalls;
     const search = root.querySelector('input[type="search"]');
     const set = (name, value) => change(root.querySelector('[name="' + name + '"]'), value);
@@ -907,6 +1053,10 @@ function testBrowser() {
     change(search, " milk ");
     await wait(() => row("Whole milk") && !row("Rice flour"), "search milk");
     assert(stale.signal.aborted, "Obsolete search not aborted");
+    const milkCounts = requestCounts();
+    await switchTab(historyTabName);
+    await switchTab(inventoryTab);
+    assert(search.value === " milk " && row("Whole milk") && milkCounts === requestCounts(), "Inventory search lost");
     stale.finish();
     await pause();
     assert(!row("Rice flour"), "Obsolete response won");
@@ -920,31 +1070,37 @@ function testBrowser() {
       set(key, value);
       await wait(() => last()[key] === value, key);
     }
+    await switchTab(historyTabName);
+    await switchTab(inventoryTab);
     assert(includes(root, "5 active") && last().category_id === "1", "Combined filters");
     assert(document.documentElement.scrollWidth <= innerWidth, "Filters overflow");
     root.querySelector("summary").click();
     await click("Reset filters", root);
     await wait(() => last().activation === "DEFAULT" && !last().category_id, "reset");
     set("sort", "stock_priority");
-    await wait(() => includes(root, "1–10 of 11"), "priority sort");
-    await click("Next", root);
-    await wait(() => row("Extra 14") && includes(root, "11–11 of 11"), "page two");
+    await wait(() => includes(root, "1–10 of 11 items"), "priority sort");
+    await click("Next", root.querySelector(".grid-main"));
+    await wait(() => row("Extra 14") && includes(root, "11–11 of 11 items"), "page two");
     set("limit", "25");
-    await wait(() => includes(root, "1–11 of 11") && last().page === "1", "page size reset");
+    await wait(() => includes(root, "1–11 of 11 items") && last().page === "1", "page size reset");
     set("limit", "10");
-    await wait(() => includes(root, "1–10 of 11"), "ten rows");
-    await click("Next", root);
+    await wait(() => includes(root, "1–10 of 11 items"), "ten rows");
+    await click("Next", root.querySelector(".grid-main"));
     await wait(() => last().page === "2" && row("Extra 14"), "next");
+    const pageCounts = requestCounts();
+    await switchTab(historyTabName);
+    await switchTab(inventoryTab);
+    assert(row("Extra 14") && last().page === "2" && pageCounts === requestCounts(), "Inventory pagination lost");
     shrunk = true;
     await click("Refresh", root);
-    await wait(() => last().page === "1" && includes(root, "1–7 of 7"), "recover after page removed");
+    await wait(() => last().page === "1" && includes(root, "1–7 of 7 items"), "recover after page removed");
     assert(last().sort === "stock_priority", "Refresh lost sorting");
     shrunk = false;
     set("sort", "item_code_desc");
     await wait(() => last().sort === "item_code_desc", "code sort");
     set("sort", "stock_priority");
-    await wait(() => includes(root, "1–10 of 11"), "restored data");
-    await click("Next", root);
+    await wait(() => includes(root, "1–10 of 11 items"), "restored data");
+    await click("Next", root.querySelector(".grid-main"));
     await wait(() => last().page === "2" && row("Extra 14"), "next after refresh");
     root.querySelector(".inventory-note button").click();
     await wait(() => row("Missing balance") && last().page === "1", "missing shortcut");
@@ -958,17 +1114,42 @@ function testBrowser() {
     await wait(() => includes(dialog(), "1.75 L below minimum"), "details retry");
     assert(dialog().scrollWidth <= dialog().clientWidth, "Details overflow");
     assert(dialog().contains(document.activeElement), "Modal lost focus after retry");
+    await click("Movement History",dialog());
+    await wait(()=>includes(dialog(),"1–10 of 11 movements"),"item movement history");
+    assert(movementQueries.at(-1).item_id==="5","Item ID");
+    await click("Next",dialog());
+    await wait(()=>includes(dialog(),"11–11 of 11"),"item history pagination");
+    const historyTab=dialog().querySelector('[aria-selected="true"]');
+    historyTab.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));
+    await wait(()=>dialog().querySelector('[aria-selected="true"]').textContent==="Overview","Overview tab");
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await close();
     assert(document.activeElement === trigger, "Details focus return");
+    row("Rice flour").querySelector("button").click();
+    await wait(()=>includes(dialog(),"Rice flour"),"switched inventory item");
+    await click("Movement History",dialog());
+    await wait(()=>includes(dialog(),"No recorded movements for this item"),"empty item history");
+    assert(movementQueries.at(-1).item_id==="3","previous item leaked");
+    dialog().querySelector("button").click();
+    await close();
     assert(overviewCalls === initial + 1 && counts()[0] === "7", "Browsing changed statistics");
     const refresh = button("Refresh", root);
+    await switchTab(historyTabName);
+    const movementCard=root.querySelector(".movement-history");
+    change(movementCard.querySelector('[name="movement_sort"]'),"oldest");
+    await wait(()=>movementQueries.at(-1).sort==="oldest","movement sort before refresh");
+    const priorMovementCalls=movementQueries.length;
+    const priorSummaries=summaries;
     refresh.focus();
     assert(document.activeElement === refresh && root.querySelector(".table-wrap").tabIndex === 0, "Keyboard access");
     const stamp = root.querySelector(".page-header p").textContent;
     inventoryResponse = () => { throw new TypeError("offline"); };
     refresh.click();
     await wait(() => includes(root, "may be outdated"), "refresh error");
+    await wait(()=>summaries>priorSummaries && movementQueries.length>priorMovementCalls,"movement refresh");
+    assert(movementQueries.at(-1).sort==="oldest","movement sort lost during refresh");
+    assert(summaries === priorSummaries + 1 && movementQueries.length === priorMovementCalls + 1, "Duplicate movement refresh");
+    await switchTab(inventoryTab);
     assert(row("Whole milk") && stamp === root.querySelector(".page-header p").textContent, "Last snapshot lost");
     noBalances = true;
     inventoryResponse = () => Response.json({ data: { ...overview, items: [], alerts: [], warnings: [],
@@ -998,6 +1179,13 @@ function testBrowser() {
     session.default_dashboard_route = "/dashboard/inventory";
     await signIn();
     await wait(() => row("Whole milk"), "controller inventory");
+    await switchTab(historyTabName);
+    const controllerCard=document.querySelector(".movement-history");
+    await click("View",controllerCard);
+    await wait(()=>includes(dialog(),"Restricted"),"restricted GRN");
+    assert(!button("View Goods Receipt") && !includes(dialog(),"GRN-MOCK-83"),"GRN leaked");
+    dialog().querySelector("button").click();
+    await close();
     assert(!button("Stock Purchasing") && !button("Goods Receiving") && previous === purchaseStatsCalls,
       "Controller received procurement controls or requests");
     assert([...document.querySelectorAll(".stat-card strong")].slice(-2).every((el) => el.textContent === "—"),
@@ -1016,6 +1204,15 @@ function testBrowser() {
   }
 
   async function check() {
+    if (sessionStorage.getItem("verify-history-reload")) {
+      sessionStorage.removeItem("verify-history-reload");
+      const panel = await selectedTab(historyTabName);
+      await wait(() => includes(panel, "1–10 of 11 movements"), "history after reload");
+      assert(location.search === "?tab=movements" && summaries === 1 && movementQueries.length === 1 &&
+        !queries.length && overviewCalls === 1, "Wrong requests after reload");
+      result.textContent = "PASS";
+      return;
+    }
     await checkOverview();
     for (const name of ["Fixture bakery balance", "Fixture meal balance"]) {
       const balance = await wait(() => row(name), name);
@@ -1084,7 +1281,12 @@ function testBrowser() {
     await wait(() => row("Fixture supplier"), "Supplier tab restored");
     await checkPurchasing();
     await checkReceiving();
-    result.textContent = "PASS";
+    await click("Overview");
+    await selectedTab(inventoryTab);
+    const panel = await switchTab(historyTabName);
+    await wait(() => includes(panel, "1–10 of 11 movements"), "history on return");
+    sessionStorage.setItem("verify-history-reload", "yes");
+    location.reload();
   }
   check().catch((error) => { result.textContent = "FAIL " + error.message; });
 }

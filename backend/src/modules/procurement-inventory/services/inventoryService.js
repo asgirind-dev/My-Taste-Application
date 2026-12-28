@@ -1,3 +1,4 @@
+import { readMovements, readMovement, readMovementSummary } from "../repositories/stockMovementRepository.js";
 import { readOverview, readItems, readItem, readOptions } from "../repositories/inventoryRepository.js";
 import { SupplierError } from "../validators/supplierValidator.js";
 
@@ -18,7 +19,11 @@ function checked(result) {
 }
 
 export async function getItems(locationId, userId, filters) {
-  const { total, ...data } = checked(await readItems(locationId, userId, filters));
+  return paginated(await readItems(locationId, userId, filters), filters);
+}
+
+function paginated(result, filters) {
+  const { total, ...data } = checked(result);
   const { page, limit } = filters;
   const total_pages = Math.ceil(total / limit);
   return { ...data, applied_filters: filters, pagination: {
@@ -34,4 +39,18 @@ export async function getItem(locationId, userId, id) {
 
 export async function getOptions(locationId, userId) {
   return checked(await readOptions(locationId, userId));
+}
+
+export async function getMovements(location, user, filters) {
+  return paginated(await readMovements(location, user, filters), filters);
+}
+
+export async function getMovementSummary(location, user) {
+  return checked(await readMovementSummary(location, user));
+}
+
+export async function getMovement(location, user, id) {
+  const data = checked(await readMovement(location, user, id));
+  if (!data.movement) throw new SupplierError(404, "Stock movement not found.");
+  return data;
 }

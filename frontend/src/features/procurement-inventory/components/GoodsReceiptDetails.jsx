@@ -46,7 +46,7 @@ export function GoodsReceiptDetails({ receipt, close, purchase }) {
   return <Modal title={receipt.receipt_reference} description={receipt.supplier_name + " · " + receipt.warehouse_name} wide focusOnOpen onClose={close}>
     <div className="mb-4 flex flex-wrap items-center gap-3">
       <Badge tone="green">{receipt.status}</Badge>
-      <Button variant="secondary" onClick={purchase}>View purchase {receipt.reference_no}</Button>
+      {purchase && <Button variant="secondary" onClick={purchase}>View purchase {receipt.reference_no}</Button>}
     </div>
     <Receipt receipt={receipt} />
   </Modal>;

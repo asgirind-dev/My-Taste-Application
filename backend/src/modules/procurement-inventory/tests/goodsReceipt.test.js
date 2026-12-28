@@ -19,6 +19,7 @@ async function ok(response, status = 200) {
   assert.equal(result.status, status, JSON.stringify(result.body));
   return result.body.data;
 }
+const movements = (suffix = "", actor) => ok(api.request("/inventory/movements"+suffix,"GET",undefined,auth(actor)));
 const get = (id) => ok(request("/purchases/" + id));
 const line = (purchase_item_id, delivered_quantity, rejected_quantity = "0") =>
   ({ purchase_item_id, delivered_quantity, rejected_quantity, rejection_reason: "DAMAGED_PACKAGING" });
@@ -116,6 +117,7 @@ integration("rejected-only, mixed, repeated partial and final receipts preserve 
   assert.equal(reject.purchase_status,"ORDERED");
   assert.equal(reject.items.length,1);
   assert.deepEqual(reject.movements,[]);
+  assert.equal((await movements("?movement_type=PURCHASE_RECEIPT")).pagination.total,0);
   assert.deepEqual(await sql("SELECT FROM goods_receipt_items"),[]);
   assert.equal((await get(id)).delivery_progress.inconsistent,false);
   await ok(api.request("/purchases/"+id+"/cancel","PATCH",{},auth()),409);
@@ -124,6 +126,10 @@ integration("rejected-only, mixed, repeated partial and final receipts preserve 
   assert.equal(mixed.purchase_status,"PARTIALLY_RECEIVED");
   assert.equal(mixed.items[0].accepted_quantity,"900.00");
   assert.equal(mixed.movements.length,1);
+  const recorded = (await movements("?movement_type=PURCHASE_RECEIPT&item_id=1")).movements;
+  assert.equal(recorded.length,1);
+  assert.equal(recorded[0].quantity_change,"900.00");
+  assert.equal(recorded[0].receipt_reference,mixed.receipt_reference);
   const next = await get(id);
   assert.deepEqual(next.items.map((i) => i.remaining_quantity),["100.00","500.00","100.00"]);
   assert.equal((await post(payload(next,[line(a,"1","1")]))).purchase_status,"PARTIALLY_RECEIVED");
@@ -149,6 +155,20 @@ integration("full 500 g at a 100 g price basis, concurrent duplicate, lost respo
   await post({ ...body, items:[line(order.items[0].purchase_item_id,"499")] },409);
   await ok(request("/confirm",body,9),403);
   assert.equal(first.purchase_status,"RECEIVED");
+  const history = await movements("?item_id=4");
+  assert.equal(history.pagination.total,1);
+  const [row] = history.movements;
+  assert.equal(row.movement_id,first.movements[0]);
+  assert.equal(row.unit_abbreviation,"g");
+  assert.equal(row.performed_by,8);
+  assert.equal(row.can_view_receipt,true);
+  assert.equal(row.receipt_reference,first.receipt_reference);
+  assert.equal(row.quantity_change,"500.00");
+  await sql("INSERT INTO features VALUES(98,'STOCK_TRANSFERS'); INSERT INTO location_features VALUES(42,98,true)");
+  const restricted = (await movements("/"+row.movement_id,11)).movement;
+  assert.equal(restricted.receipt_reference,null);
+  assert.equal(restricted.can_view_receipt,false);
+  await ok(request("/"+first.goods_receipt_id,null,11),403);
   assert.match(first.receipt_reference,/^GRN-\d{4}-\d{6}$/);
   assert.deepEqual(await ok(request("/"+first.goods_receipt_id)),first);
   assert.deepEqual(await sql("SELECT quantity_on_hand FROM stock_balances WHERE item_id=4"),[{quantity_on_hand:"500.00"}]);
@@ -207,10 +227,21 @@ for (const table of ["goods_receipts","goods_receipt_items","goods_receipt_rejec
       (SELECT count(*) FROM audit_logs) audits,(SELECT count(*) FROM goods_receipt_confirmations) keys,
       (SELECT sum(quantity_on_hand) FROM stock_balances) stock,(SELECT status FROM purchases WHERE purchase_id=$1) status`,[order.purchase_id]);
     const previous = await snapshot();
+    const priorHistory = (await movements()).movements;
     await sql(`ALTER TABLE ${table} ADD CONSTRAINT grn_failure CHECK(false) NOT VALID`);
     try {
       await post(payload(order,[line(order.items[0].purchase_item_id,"5","1")]),500);
       assert.deepEqual(await snapshot(),previous);
+      assert.deepEqual((await movements()).movements,priorHistory);
     } finally { await sql(`ALTER TABLE ${table} DROP CONSTRAINT grn_failure`); }
   });
 }
+
+integration("confirmed receipt with mismatched item or quantity cannot be opened from history", async () => {
+  const receipt = await post(payload(await get(await create())));
+  const id = receipt.movements[0];
+  await sql("UPDATE stock_movements SET quantity_change=0.25 WHERE movement_id=$1",[id]);
+  assert.equal((await movements("/"+id)).movement.reference_state,"QUANTITY_MISMATCH");
+  await sql("UPDATE stock_movements SET item_id=2 WHERE movement_id=$1",[id]);
+  assert.equal((await movements("/"+id)).movement.reference_state,"UNRESOLVED");
+});

@@ -234,3 +234,141 @@ integration("invalid numeric data prevents totals even outside the preview", asy
   assert.equal(response.body.code, "INVENTORY_DATA_INVALID");
   assert.equal(response.body.data, undefined);
 });
+
+const history = (query = "") => data("movements?" + query);
+const movement = async (id, actor = 8) => {
+  const result = await get("movements/" + id, actor);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  return result.body.data.movement;
+};
+
+integration("movement visibility, feature checks and warehouse resolution", async () => {
+  await sql("SAVEPOINT access_history");
+  await sql(`INSERT INTO locations(location_id,location_name,location_code,location_type)
+    VALUES (60,'Other warehouse','WH-02','WAREHOUSE'),(61,'Bakery','BAK-01','BAKERY');
+    INSERT INTO stock_movements(movement_id,location_id,item_id,performed_by,movement_type,quantity_change)
+    VALUES (503,60,1,8,'OTHER_WH',1),(504,61,1,8,'BAKERY_ONLY',1)`);
+  await sql(`INSERT INTO stock_movements(movement_id,location_id,item_id,performed_by,movement_type,quantity_change)
+    VALUES (501,42,1,12,'NEW_TYPE',1),(502,55,1,8,'OTHER',1)`);
+  for (const suffix of ["movements", "movements/summary", "movements/501", "movements?item_id=1"]) {
+    assert.equal((await api.request("/inventory/"+suffix)).status, 401);
+    for (const id of [9,11,12,31,32]) assert.equal((await get(suffix,id)).status,403);
+    for (const id of [8,10]) assert.equal((await get(suffix,id)).status,200);
+  }
+  await sql("INSERT INTO location_features VALUES (42,31,true)");
+  assert.equal((await movement("501",11)).performed_by_name,"Suspended User");
+  for (const id of [502,503,504,999]) assert.equal((await get("movements/"+id)).status,404);
+  assert.equal((await history()).pagination.total,1);
+  assert.deepEqual((await data("movements/summary")).movement_types,["NEW_TYPE"]);
+  await sql("UPDATE location_features SET is_enabled=false WHERE location_id=42 AND feature_id=1");
+  assert.equal((await get("movements")).status,403);
+  await sql("UPDATE locations SET is_active=false WHERE location_id=42");
+  assert.equal((await get("movements")).status,503);
+  await sql("ROLLBACK TO access_history");
+});
+
+integration("movement validation rejects malformed IDs, dates, duplicate keys and unsafe sorting", async () => {
+  for (const id of ["0","-5","1.1","9223372036854775808","1e3","abc"]) {
+    assert.equal((await get("movements/"+id)).status,400);
+  }
+  for (const query of ["sort=quantity","page=-2","page=1.5","limit=5","direction=INVALID","item_id=0",
+    "location_id=55","from_date=2026-02-29","to_date=2026-1-1","from_date=2026-01-02&to_date=2026-01-01",
+    "search=a&search=b","reference_type=X&missing_reference_type=true","movement_type="+"x".repeat(256)]) {
+    assert.equal((await get("movements?"+query)).status,400,query);
+  }
+});
+
+integration("exact movement values, dynamic metadata, signed directions and Colombo midnight", async () => {
+  await sql("SAVEPOINT movement_values");
+  await sql(`UPDATE items SET item_name='Salt%_mix' WHERE item_id=3;
+    INSERT INTO stock_movements(movement_id,location_id,item_id,performed_by,movement_type,quantity_change,reference_type,created_at)
+    VALUES (9223372036854775807,42,3,12,'FUTURE_TYPE',-0.25,NULL,'2026-12-01 18:30:00+00'),
+    (9007199254740993,42,3,8,'FUTURE_TYPE',999999999999.99,'OTHER','2026-12-02 18:29:59.999999+00'),
+    (1,42,1,8,'OPENING_BALANCE',0.01,'OPENING_BALANCE','2026-12-02 18:30:00+00'),
+    (2,42,1,8,'BAD','NaN',NULL,'2026-12-01 18:29:59.999999+00')`);
+  const state = async () => (await sql(`SELECT jsonb_agg(to_jsonb(m) ORDER BY movement_id) AS history,
+    (SELECT jsonb_agg(b) FROM stock_balances b) AS balances,
+    (SELECT jsonb_agg(t) FROM stock_thresholds t) AS thresholds,
+    (SELECT jsonb_agg(r) FROM goods_receipts r) AS receipts,
+    (SELECT jsonb_agg(p) FROM purchases p) AS purchases,
+    (SELECT jsonb_agg(a) FROM user_assignments a) AS assignments FROM stock_movements m`)).rows;
+  const before = await state();
+  const meta = await data("movements/summary");
+  assert.deepEqual(meta.summary,{total:4,incoming:2,outgoing:1,invalid_count:1});
+  assert.deepEqual(meta.reference_types,["OPENING_BALANCE","OTHER",null]);
+  const count = async q => (await history(q)).pagination.total;
+  assert.equal(await count("from_date=2026-12-02"),3);
+  assert.equal(await count("to_date=2026-12-02"),3);
+  assert.equal(await count("from_date=2026-12-02&to_date=2026-12-02"),2);
+  assert.equal(await count("direction=INCOMING"),2);
+  assert.equal(await count("direction=OUTGOING"),1);
+  assert.equal(await count("reference_type=OTHER"),1);
+  assert.equal(await count("item_id=7"),0);
+  for (const text of ["Salt%_mix"," SALT","raw-2","%_"]) assert.equal(await count("search="+encodeURIComponent(text)),2);
+  assert.equal(await count("search="+encodeURIComponent("' OR 1=1 --")),0);
+  const list = await history("direction=OUTGOING&item_id=3&movement_type=FUTURE_TYPE&missing_reference_type=true&search=mix&from_date=2026-12-02&to_date=2026-12-02");
+  assert.equal(list.pagination.total,1);
+  const row = list.movements[0];
+  assert.deepEqual(row,await movement("9223372036854775807"));
+  assert.equal(row.movement_id,"9223372036854775807");
+  assert.equal(row.quantity_change,"-0.25");
+  assert.equal(row.item_is_active,false);
+  assert.equal(row.reference_state,"NO_TYPE");
+  assert.equal(row.performed_by_name,"Suspended User");
+  assert.doesNotMatch(JSON.stringify(list),/password|account_status|username|token/);
+  assert.equal((await movement("9007199254740993")).quantity_change,"999999999999.99");
+  assert.equal((await movement("1")).reference_state,"OPENING_BALANCE");
+  assert.equal((await movement("2")).direction,"INVALID");
+  assert.deepEqual(await state(),before);
+  await sql("ROLLBACK TO movement_values");
+});
+
+integration("chronological movement pages use numeric BIGINT ties and consistent counts", async () => {
+  await sql("SAVEPOINT movement_pages");
+  await sql(`INSERT INTO stock_movements(movement_id,location_id,item_id,performed_by,movement_type,quantity_change)
+    SELECT n,42,1,8,'TIED',1 FROM generate_series(1,23) n`);
+  const ids = [];
+  for (const page of [1,2,3,4]) {
+    const { pagination, movements } = await history("page="+page);
+    assert.equal(pagination.total,23);
+    assert.equal(pagination.total_pages,3);
+    assert.equal(movements.length,[10,10,3,0][page-1]);
+    ids.push(...movements.map(m=>m.movement_id));
+  }
+  assert.deepEqual(ids,Array.from({length:23},(_,i)=>String(23-i)));
+  for (const limit of [25,50]) {
+    assert.deepEqual((await history("sort=oldest&limit="+limit)).movements.map(m=>m.movement_id),ids.slice().reverse());
+  }
+  await sql("ROLLBACK TO movement_pages");
+});
+
+integration("zero is invalid even when supplied by a legacy source without the nonzero constraint", async () => {
+  // Shadow the fixture only on this test connection. Leave the real check constraint intact.
+  await sql("SAVEPOINT zero_case");
+  await sql(`CREATE TEMP VIEW stock_movements AS
+    SELECT 400::bigint AS movement_id,42 AS location_id,1 AS item_id,8 AS performed_by,
+      'LEGACY'::text AS movement_type,0::numeric AS quantity_change,NULL::text AS reference_type,
+      NULL::int AS reference_id,now() AS created_at`);
+  assert.equal((await movement("400")).direction,"INVALID");
+  assert.deepEqual((await data("movements/summary")).summary,{total:1,incoming:0,outgoing:0,invalid_count:1});
+  assert.equal((await history("direction=INCOMING")).pagination.total,0);
+  assert.equal((await history("direction=OUTGOING")).pagination.total,0);
+  await sql("ROLLBACK TO zero_case");
+});
+
+integration("GRN reference resolution rejects incorrect types, warehouse, status and missing IDs", async () => {
+  await sql("SAVEPOINT refs");
+  await sql(`INSERT INTO goods_receipts(goods_receipt_id,purchase_id,warehouse_location_id,received_by,receipt_reference,received_at,status)
+    VALUES (801,3,55,8,'OTHER',now(),'CONFIRMED'),(802,3,42,8,'DRAFT',now(),'DRAFT');
+    INSERT INTO stock_movements(movement_id,location_id,item_id,performed_by,movement_type,quantity_change,reference_type,reference_id)
+    SELECT n,42,1,8,CASE WHEN n=4 THEN 'OTHER' ELSE 'PURCHASE_RECEIPT' END,1,
+      CASE WHEN n=5 THEN 'UNKNOWN' ELSE 'GOODS_RECEIPT' END,
+      CASE n WHEN 1 THEN 801 WHEN 2 THEN 802 WHEN 3 THEN NULL ELSE 999 END FROM generate_series(1,6) n`);
+  for (const [index,expected] of ["UNRESOLVED","UNRESOLVED","NO_ID","UNRESOLVED","UNSUPPORTED","UNRESOLVED"].entries()) {
+    const row = await movement(String(index+1));
+    assert.equal(row.reference_state,expected);
+    assert.equal(row.can_view_receipt,false);
+    assert.equal(row.receipt_reference,null);
+  }
+  await sql("ROLLBACK TO refs");
+});
