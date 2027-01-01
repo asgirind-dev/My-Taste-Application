@@ -4,6 +4,7 @@ import helmet from "helmet";
 import pool from "./config/db.js";
 import apiRoutes from "./routes/index.js";
 import authRoutes from "./modules/administration/routes/authRoutes.js";
+import adminRoutes from "./modules/administration/routes/adminRoutes.js";
 
 const app = express();
 
@@ -62,6 +63,7 @@ app.get("/api/v1/database-health", async (req, res) => {
 
 // Authentication routes
 app.use("/api/auth", authRoutes);
+app.use("/api/admin", adminRoutes);
 
 // Shared Module API Routes - NEW
 app.use("/api/v1", apiRoutes);

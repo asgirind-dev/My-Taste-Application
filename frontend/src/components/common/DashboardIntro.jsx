@@ -1,6 +1,9 @@
 import { PageHeader } from "./PageHeader";
 
-export function DashboardIntro({ role, title, text }) {
+export function DashboardIntro({ role, title, text, now = new Date() }) {
+  const format = options => now.toLocaleDateString("en-GB", {
+    timeZone: "Asia/Colombo", ...options,
+  }).toUpperCase();
   return (
     <PageHeader
       eyebrow={`${role.toUpperCase()} WORKSPACE`}
@@ -8,9 +11,9 @@ export function DashboardIntro({ role, title, text }) {
       description={text}
       actions={
         <div className="date-chip">
-          <span>FRI</span>
-          <b>06</b>
-          <small>MAR 2026</small>
+          <span>{format({ weekday: "short" })}</span>
+          <b>{format({ day: "2-digit" })}</b>
+          <small>{format({ month: "short", year: "numeric" })}</small>
         </div>
       }
     />

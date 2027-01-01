@@ -13,14 +13,18 @@ import { useDemo } from "../../../contexts/DemoStateContext";
 import { money } from "../../../utils";
 
 export function VoidsPage() {
-  const { state, setState, role, notify } = useDemo();
+  const { state, setState, role, notify, user, location } = useDemo();
+  const cashier = ["POS_CASHIER", "Cashier"].includes(role);
+  const manager = ["BRANCH_MANAGER", "Branch Manager"].includes(role);
+  const sales = state.sales.filter(s => s.location === location && (manager || s.cashierId === user.user_id));
   const [modal, setModal] = useState(false);
   const [saleId, setSaleId] = useState(
-    state.sales.find((s) => s.status === "Completed")?.id || ""
+    sales.find((s) => s.status === "Completed")?.id || ""
   );
   const [reason, setReason] = useState("Duplicate billing");
 
   const submit = () => {
+    if (!cashier || !sales.some(s => s.id === saleId)) return notify("Select a receipt at this location.");
     if (state.voids.some((v) => v.saleId === saleId && v.status !== "Rejected"))
       return notify("An active void request already exists for this sale");
     setState((s) => ({
@@ -33,7 +37,7 @@ export function VoidsPage() {
           reason,
           notes: "Submitted by cashier for manager review.",
           status: "Pending",
-          requestedBy: "Kavindi Silva",
+          requestedBy: user.full_name,
           stockVerified: false,
         },
       ],
@@ -43,8 +47,8 @@ export function VoidsPage() {
   };
 
   const decide = (v, approved) => {
-    const sale = state.sales.find((s) => s.id === v.saleId);
-    if (!sale || v.status !== "Pending") return;
+    const sale = sales.find((s) => s.id === v.saleId);
+    if (!manager || !sale || v.status !== "Pending") return;
     setState((s) => {
       const next = {
         ...s,
@@ -90,12 +94,12 @@ export function VoidsPage() {
         eyebrow="BILLING CONTROL"
         title="Void requests & approvals"
         description={
-          role === "Cashier"
+          cashier
             ? "Request a manager review for eligible billing errors."
             : "Review billing errors while preserving the original transaction history."
         }
         actions={
-          role === "Cashier" ? (
+          cashier ? (
             <Button onClick={() => setModal(true)}>
               <Icon name="plus" /> Request void
             </Button>
@@ -112,7 +116,7 @@ export function VoidsPage() {
           </span>
         </div>
       </div>
-      <Card title={role === "Cashier" ? "My void requests" : "Manager approval queue"}>
+      <Card title={cashier ? "My void requests" : "Manager approval queue"}>
         <div className="table-wrap">
           <table>
             <thead>
@@ -127,8 +131,8 @@ export function VoidsPage() {
               </tr>
             </thead>
             <tbody>
-              {state.voids.map((v) => {
-                const sale = state.sales.find((s) => s.id === v.saleId);
+              {state.voids.filter(v => sales.some(s => s.id === v.saleId)).map((v) => {
+                const sale = sales.find((s) => s.id === v.saleId);
                 return (
                   <tr key={v.id}>
                     <td>
@@ -148,7 +152,7 @@ export function VoidsPage() {
                       <Badge>{v.status}</Badge>
                     </td>
                     <td>
-                      {role === "Branch Manager" && v.status === "Pending" ? (
+                      {manager && v.status === "Pending" ? (
                         <div className="row-actions">
                           <button onClick={() => decide(v, false)}>Reject</button>
                           <button onClick={() => decide(v, true)}>Approve</button>
@@ -174,7 +178,7 @@ export function VoidsPage() {
         >
           <Field label="Receipt">
             <select value={saleId} onChange={(e) => setSaleId(e.target.value)}>
-              {state.sales
+              {sales
                 .filter((s) => s.status === "Completed")
                 .map((s) => (
                   <option key={s.id} value={s.id}>

@@ -9,8 +9,8 @@ import { useDemo } from "../../../contexts/DemoStateContext";
 import { money } from "../../../utils";
 
 export function CashierDashboardPage() {
-  const { state, location, navigate } = useDemo();
-  const mine = state.sales.filter((s) => s.cashier === "Kavindi Silva");
+  const { state, location, navigate, user, allowedRoutes } = useDemo();
+  const mine = state.sales.filter((s) => s.location === location && s.cashierId === user.user_id);
 
   return (
     <>
@@ -39,7 +39,7 @@ export function CashierDashboardPage() {
           label="Void requests"
           value={
             state.voids.filter(
-              (v) => v.requestedBy === "Kavindi Silva" && v.status === "Pending"
+              (v) => mine.some(s => s.id === v.saleId) && v.status === "Pending"
             ).length
           }
           detail="Awaiting manager"
@@ -63,7 +63,7 @@ export function CashierDashboardPage() {
               </div>
               <Icon name="arrow" />
             </button>
-            <button onClick={() => navigate("/voids")}>
+            {allowedRoutes.includes("voids") && <button onClick={() => navigate("/voids")}>
               <span>
                 <Icon name="file" />
               </span>
@@ -72,7 +72,7 @@ export function CashierDashboardPage() {
                 <small>Find an existing receipt</small>
               </div>
               <Icon name="arrow" />
-            </button>
+            </button>}
           </div>
         </Card>
       </div>

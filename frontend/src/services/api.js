@@ -4,6 +4,35 @@ const API_BASE_URL =
 // Resolve /api root for auth endpoints that work both on /api/auth and /api/v1/auth
 const AUTH_BASE_URL = API_BASE_URL.replace(/\/api\/v1\/?$/, "/api/v1");
 
+export async function adminRequest(path, method = "GET", body) {
+  const root = import.meta.env.ADMIN_PROXY ? "/api" : API_BASE_URL.replace(/(?:\/v1)?\/?$/, "");
+  const request = {
+    method,
+    headers: {
+      Authorization: `Bearer ${localStorage.getItem("token")}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  };
+  let response;
+  let data;
+  try {
+    response = await fetch(`${root}/admin/${path}`, request);
+    data = await response.json();
+  } catch {
+    const reason = response
+      ? `The admin API returned an unexpected response (HTTP ${response.status}).`
+      : "Could not reach the admin API. Check that the backend is running.";
+    const guidance = method === "POST" && path === "users"
+      ? " Refresh the user list before retrying to avoid creating a duplicate."
+      : "";
+    throw new Error(reason + guidance);
+  }
+  if (!response.ok) throw new Error(data.message || "Administration request failed.");
+  return data;
+}
+
 export async function loginUser(username, password) {
   const response = await fetch(`${AUTH_BASE_URL}/auth/login`, {
     method: "POST",

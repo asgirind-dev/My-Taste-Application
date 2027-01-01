@@ -4,7 +4,7 @@ import { Icon } from "../common";
 import { navMeta, pathToRoute } from "../../utils";
 
 export function Topbar({ setMobileNav, mobileNav }) {
-  const { user, role, location, setLocation, state } = useDemo();
+  const { user, role, location, assignment, assignments, selectAssignment, state, dashboard } = useDemo();
   const navigate = useNavigate();
   const loc = useLocation();
   const route = pathToRoute[loc.pathname] || "dashboard";
@@ -29,17 +29,14 @@ export function Topbar({ setMobileNav, mobileNav }) {
         <b>{navMeta[route]?.label || "Dashboard"}</b>
       </div>
       <div className="top-actions">
-        {(role === "Branch Manager" || role === "BRANCH_MANAGER" || role === "Cashier" || role === "POS_CASHIER") && (
-          <select
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            aria-label="Current location"
-          >
-            {["Downtown Restaurant", "Riverside Restaurant", "Araliya Factory Canteen"].map(
-              (l) => (
-                <option key={l}>{l}</option>
-              )
-            )}
+        {assignments.length > 1 && (
+          <select value={assignment.assignment_id} onChange={e => selectAssignment(e.target.value)}
+            aria-label="Current role and location">
+            {assignments.map(a => (
+              <option key={a.assignment_id} value={a.assignment_id}>
+                {a.role_name} - {a.location_name}
+              </option>
+            ))}
           </select>
         )}
         <button
@@ -48,7 +45,7 @@ export function Topbar({ setMobileNav, mobileNav }) {
           aria-label="Notifications"
         >
           <Icon name="bell" />
-          <span>{state.notifications?.filter((n) => !n.read).length || 0}</span>
+          <span>{role === "SYSTEM_ADMIN" ? dashboard?.unread ?? "-" : state.notifications.filter(n => !n.read).length}</span>
         </button>
         <div className="profile">
           <div className="avatar">

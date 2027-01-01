@@ -1,17 +1,17 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { useDemo } from "../../contexts/DemoStateContext";
 import { Icon } from "../common";
-import { navMeta, roleRoutes, routeToPath, pathToRoute } from "../../utils";
+import { navMeta, routeToPath, pathToRoute } from "../../utils";
 
 export function Sidebar({ collapsed, setCollapsed, mobileNav, setMobileNav }) {
-  const { role, reset, signOut } = useDemo();
+  const { allowedRoutes, reset, signOut, role } = useDemo();
   const navigate = useNavigate();
   const loc = useLocation();
 
   const activeRoute = pathToRoute[loc.pathname] || "dashboard";
 
 
-  const allowedRoutes = roleRoutes[role] || [];
+
 
   return (
     <aside
@@ -47,16 +47,16 @@ export function Sidebar({ collapsed, setCollapsed, mobileNav, setMobileNav }) {
         ))}
       </nav>
       <div className="sidebar-bottom">
-        {!collapsed && (
+        {role !== "SYSTEM_ADMIN" && !collapsed && (
           <div className="demo-note">
             <span>DEMO MODE</span>
-            <p>Changes are saved in this browser.</p>
+            <p>Users and location features are saved in PostgreSQL.</p>
           </div>
         )}
-        <button onClick={reset}>
+        {role !== "SYSTEM_ADMIN" && <button onClick={reset}>
           <Icon name="settings" />
           {!collapsed && <span>Reset Demo Data</span>}
-        </button>
+        </button>}
         <button onClick={signOut}>
           <Icon name="logout" />
           {!collapsed && <span>Sign out</span>}

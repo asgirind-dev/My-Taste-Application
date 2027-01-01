@@ -633,6 +633,12 @@ textarea {
   font-weight: 700;
   white-space: nowrap;
 }
+.user-actions {
+  white-space: nowrap;
+}
+.user-actions .table-action + .table-action {
+  margin-inline-start: 12px;
+}
 .table-action:hover,
 .link:hover {
   text-decoration: underline;
@@ -1816,15 +1822,15 @@ textarea {
   display: none;
 }
 .matrix {
-  min-width: 760px;
-  overflow: hidden;
+  overflow-x: auto;
 }
 .matrix-row {
   min-height: 53px;
   padding: 0 17px;
   border-bottom: 1px solid var(--line);
   display: grid;
-  grid-template-columns: 1.5fr repeat(5, 1fr);
+  min-width: calc(200px + var(--features) * 100px);
+  grid-template-columns: minmax(165px, 1.5fr) repeat(var(--features), minmax(100px, 1fr));
   align-items: center;
 }
 .matrix-row:last-child {

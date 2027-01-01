@@ -1,3 +1,4 @@
+import { canUseCredit } from "../../../utils/access";
 import { useState } from "react";
 import {
   Button,
@@ -11,7 +12,7 @@ import { money } from "../../../utils";
 import { ReceiptModal } from "./ReceiptModal";
 
 export function PosSalesPage() {
-  const { state, setState, location, notify } = useDemo();
+  const { state, setState, location, user, assignment, notify } = useDemo();
   const products = state.items.filter(
     (i) => ["Bakery product", "Prepared meal", "Beverage"].includes(i.type) && i.active
   );
@@ -22,8 +23,7 @@ export function PosSalesPage() {
   const [employeeId, setEmployeeId] = useState("");
   const [receipt, setReceipt] = useState(null);
 
-  const eligibleCredit =
-    location === "Araliya Factory Canteen" && state.features[location]?.["Employee Credit"];
+  const eligibleCredit = canUseCredit(assignment);
   const employee = state.employees.find(
     (e) => e.id.toLowerCase() === employeeId.toLowerCase()
   );
@@ -31,7 +31,7 @@ export function PosSalesPage() {
 
   const locationPrice = (x) =>
     x.price +
-    (location === "Araliya Factory Canteen" && x.type !== "Prepared meal"
+    (assignment.location_type === "CANTEEN" && x.type !== "Prepared meal"
       ? -20
       : location === "Riverside Restaurant"
       ? 30
@@ -64,7 +64,8 @@ export function PosSalesPage() {
       id,
       date: new Date().toLocaleString("en-LK"),
       location,
-      cashier: "Kavindi Silva",
+      cashier: user.full_name,
+      cashierId: user.user_id,
       items: cart.map(({ name, qty, price }) => ({ name, qty, price })),
       total,
       payment,
@@ -130,7 +131,7 @@ export function PosSalesPage() {
           <h1>New sale</h1>
         </div>
         <div className="till-status">
-          <i /> Till open <span>Cashier · Kavindi Silva</span>
+          <i /> Till open <span>Cashier · {user.full_name}</span>
         </div>
       </div>
       <div className="pos-layout">

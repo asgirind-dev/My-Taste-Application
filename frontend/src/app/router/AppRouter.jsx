@@ -2,7 +2,7 @@ import { Routes, Route, Navigate, Outlet } from "react-router-dom";
 import MainLayout from "../../components/layout/MainLayout";
 import { SignIn } from "../../components/layout/SignIn";
 import { useDemo } from "../../contexts/DemoStateContext";
-import { roleRoutes } from "../../utils";
+
 
 // administration
 import { AdministrationPage } from "../../features/administration/pages/AdministrationPage";
@@ -36,8 +36,7 @@ import { LedgerPage } from "../../features/employee-credit/pages/LedgerPage";
 
 
 function ProtectedRoute({ route }) {
-  const { role } = useDemo();
-  const allowedRoutes = roleRoutes[role] || [];
+  const { allowedRoutes } = useDemo();
 
   if (!allowedRoutes.includes(route)) {
     return <Navigate to="/" replace />;
@@ -47,8 +46,18 @@ function ProtectedRoute({ route }) {
 }
 
 function DashboardRouter() {
-  const { role } = useDemo();
-  if (role === "Administrator" || role === "SYSTEM_ADMIN") return <AdminDashboardPage />;
+  const { role, allowedRoutes, location } = useDemo();
+  if (role === "SYSTEM_ADMIN") return <AdminDashboardPage />;
+  const primary = {
+    Cashier: "pos", POS_CASHIER: "pos",
+    HEAD_BAKER: "production", "Bakery Supervisor": "production",
+    CANTEEN_COORDINATOR: "credit", "Canteen Coordinator": "credit",
+    PROCUREMENT_OFFICER: "purchases", "Stock Keeper": "purchases",
+    INVENTORY_CONTROLLER: "distribution", BRANCH_MANAGER: "distribution", "Branch Manager": "distribution",
+  }[role];
+  if (!primary || !allowedRoutes.includes(primary)) {
+    return <p>{location ? "Use the available modules in the sidebar for " + location + "." : "No active assignment. Contact your administrator."}</p>;
+  }
   if (role === "Stock Keeper" || role === "PROCUREMENT_OFFICER") return <StockDashboardPage />;
   if (role === "Bakery Supervisor" || role === "HEAD_BAKER") return <BakeryDashboardPage />;
   if (role === "INVENTORY_CONTROLLER") return <StockDashboardPage />;
@@ -65,17 +74,7 @@ export default function AppRouter() {
       <Route element={<MainLayout />}>
         <Route path="/" element={<DashboardRouter />} />
         <Route path="/dashboard" element={<DashboardRouter />} />
-        {/* Role-Specific Direct Dashboard Routes */}
-        <Route path="/dashboard/admin" element={<AdminDashboardPage />} />
-        <Route path="/dashboard/procurement" element={<StockDashboardPage />} />
-        <Route path="/dashboard/bakery" element={<BakeryDashboardPage />} />
-        <Route path="/dashboard/inventory" element={<StockDashboardPage />} />
-        <Route path="/dashboard/branch-manager" element={<BranchDashboardPage />} />
-        <Route path="/dashboard/pos" element={<CashierDashboardPage />} />
-        <Route path="/dashboard/canteen" element={<EmployeeCreditPage />} />
-
-
-
+        <Route path="/dashboard/:view" element={<DashboardRouter />} />
 
         {/* administration */}
         <Route element={<ProtectedRoute route="settings" />}>

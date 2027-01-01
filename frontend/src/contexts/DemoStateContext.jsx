@@ -1,8 +1,10 @@
 import { createContext, useContext, useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDemoState } from "../hooks/useDemoState";
-import { cloneSeed, roleLocation } from "../utils";
+import { cloneSeed } from "../utils";
+import { routesFor } from "../utils/access";
 import { getMe } from "../services/api";
+import { useAdminDashboard } from "../features/administration/hooks/useAdminDashboard";
 
 const DemoStateContext = createContext(null);
 
@@ -17,41 +19,14 @@ export function DemoStateProvider({ children }) {
       return null;
     }
   });
-  const [assignments, setAssignments] = useState(() => {
-    try {
-      const saved = localStorage.getItem("assignments");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [role, setRole] = useState(() => {
-    const savedAssignments = localStorage.getItem("assignments");
-    if (savedAssignments) {
-      try {
-        const parsed = JSON.parse(savedAssignments);
-        if (parsed.length > 0 && parsed[0].role_name) return parsed[0].role_name;
-      } catch (err) {
-        console.warn("Could not parse saved assignments:", err);
-      }
-    }
-    return "SYSTEM_ADMIN";
-  });
-
-  const [location, setLocation] = useState(() => {
-    const savedAssignments = localStorage.getItem("assignments");
-    if (savedAssignments) {
-      try {
-        const parsed = JSON.parse(savedAssignments);
-        if (parsed.length > 0 && parsed[0].location_name) return parsed[0].location_name;
-      } catch (err) {
-        console.warn("Could not parse saved assignments:", err);
-      }
-    }
-    return "Central Warehouse";
-  });
-
+  const [assignments, setAssignments] = useState([]);
+  const [selection, setSelection] = useState(null);
+  const [loadingSession, setLoadingSession] = useState(signedIn);
+  const assignment = assignments.find(a => a.assignment_id === selection) ?? assignments[0];
+  const role = assignment?.role_name;
+  const adminDashboard = useAdminDashboard(role === "SYSTEM_ADMIN" ? user?.user_id : null);
+  const location = assignment?.location_name;
+  const allowedRoutes = routesFor(assignment);
   const [toast, setToast] = useState("");
   const navigate = useNavigate();
 
@@ -68,15 +43,12 @@ export function DemoStateProvider({ children }) {
           setUser(res.user);
           setAssignments(res.assignments || []);
           setSignedIn(true);
-          if (res.assignments && res.assignments.length > 0) {
-            setRole(res.assignments[0].role_name);
-            setLocation(res.assignments[0].location_name);
-          }
           localStorage.setItem("user", JSON.stringify(res.user));
           localStorage.setItem("assignments", JSON.stringify(res.assignments || []));
         }
       })
       .catch((err) => {
+        if (!mounted) return;
         console.warn("Session hydration failed, signing out:", err.message);
         localStorage.removeItem("token");
         localStorage.removeItem("user");
@@ -87,7 +59,7 @@ export function DemoStateProvider({ children }) {
           setAssignments([]);
           navigate("/signin");
         }
-      });
+      }).finally(() => { if (mounted) setLoadingSession(false); });
 
     return () => {
       mounted = false;
@@ -99,11 +71,11 @@ export function DemoStateProvider({ children }) {
     window.setTimeout(() => setToast(""), 3200);
   };
 
-  const switchRole = (next) => {
-    setRole(next);
-    setLocation(roleLocation[next] || "All locations");
+  const selectAssignment = id => {
+    const next = assignments.find(a => String(a.assignment_id) === id);
+    if (!next) return;
+    setSelection(next.assignment_id);
     navigate("/");
-    notify(`Switched active view to ${next}`);
   };
 
   const reset = () => {
@@ -126,10 +98,7 @@ export function DemoStateProvider({ children }) {
     setUser(userData);
     setAssignments(userAssignments);
 
-    if (userAssignments.length > 0) {
-      setRole(userAssignments[0].role_name);
-      setLocation(userAssignments[0].location_name);
-    }
+    setSelection(null);
 
     notify(`Welcome back, ${userData.full_name || userData.username}!`);
     navigate(defaultRoute);
@@ -146,20 +115,22 @@ export function DemoStateProvider({ children }) {
   };
 
   const value = {
+    ...adminDashboard,
     state,
     setState,
     user,
     setUser,
     assignments,
     role,
-    setRole,
+    allowedRoutes,
+    assignment,
+    loadingSession,
     location,
-    setLocation,
+    selectAssignment,
     signedIn,
     signIn: handleLoginSuccess,
     signOut,
     notify,
-    switchRole,
     reset,
     toast,
     navigate,
